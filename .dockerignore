@@ -18,3 +18,9 @@ web/dist/
 !web/package.json
 !web/package-lock.json
 !web/tsconfig.json
+!web/docs/
+!web/docs/**
+!design/
+!design/*.md
+!design/images/
+!design/images/*.jpg

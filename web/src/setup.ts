@@ -57,11 +57,12 @@ type SetupActions = {
   finish: (connect: boolean) => Promise<void>;
 };
 
-export function setup(a: SetupActions) {
+export function setup(a: SetupActions): void {
   const k = a.provider,
     guide = guides[k],
     google = k === "google-oauth2",
     apple = k === "apple";
+  if (!guide) throw Error("Unknown sign-in provider.");
   const github = k === "github" && !a.replace;
   const callback = a.origin + "/auth/callback" + (google ? "" : "/" + k);
   const blocked = apple && a.local;
@@ -191,8 +192,9 @@ export function setup(a: SetupActions) {
       };
       if (apple) {
         const key =
-          dialog.querySelector<HTMLInputElement>("#appleFile")!.files![0];
-        if (key.size > 16384) throw Error("Choose an Apple .p8 signing key.");
+          dialog.querySelector<HTMLInputElement>("#appleFile")?.files?.[0];
+        if (!key || key.size > 16384)
+          throw Error("Choose an Apple .p8 signing key.");
         data.client_secret = await key.text();
         data.team_id = input("team_id").value.trim();
         data.key_id = input("key_id").value.trim();

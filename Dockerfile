@@ -3,6 +3,7 @@ WORKDIR /app/web
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+COPY design/ /app/design/
 RUN npm run build
 
 FROM rust:1-bookworm AS build

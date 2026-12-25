@@ -129,7 +129,7 @@ function avatar(p: Person) {
     .map((n) => Array.from(n)[0])
     .join("")
     .toUpperCase();
-  return `<span class="avatar"><span>${esc(initials)}</span>${p.avatar ? `<img loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(p.avatar)}">` : ""}</span>`;
+  return `<span class="avatar"><span>${esc(initials)}</span>${p.avatar ? `<img width="41" height="41" loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(p.avatar)}">` : ""}</span>`;
 }
 document.addEventListener(
   "error",
@@ -141,8 +141,9 @@ document.addEventListener(
 );
 function brand() {
   const p = session.user;
-  return `<header><div class="top">
-    <div class="brand"><i></i>runvil <span>/</span> <strong>nexus</strong></div>
+  return `<header><div class="bar">
+    <a class="wordmark" href="/" aria-label="Runvil Nexus home"><i></i>runvil <span>/</span> <b>nexus</b></a>
+    <a class="docs-home" href="/docs/">Docs</a>
     <div class="grow"></div>
     <span class="hostname">${esc(location.host)}</span>
     <button class="square" id="theme" aria-label="Switch to ${theme === "dark" ? "light" : "dark"} mode">${icon(theme === "dark" ? "sun" : "moon")}</button>
@@ -207,7 +208,7 @@ function signIn() {
       ${!session.demo && !external ? '<p>Registration is waiting for the administrator to enable a sign-in provider.</p><button id="refresh" class="secondary">Check again</button>' : ""}
       ${local ? `<details><summary>Administrator sign-in</summary>Run this command and open the one-time link.${command}</details>` : ""}`;
   }
-  return `<main class="entrance"><section class="panel entrance-box"><img class="hero" src="/hero.jpg" alt=""><div class="center">${body}</div></section></main>`;
+  return `<main class="entrance"><section class="panel entrance-box"><img width="1280" height="322" class="hero" src="/hero.jpg" alt=""><div class="center">${body}</div></section></main>`;
 }
 function account(p: Person) {
   return `<div class="page-title"><div><div class="eyebrow">${esc(session.site)}</div><h1>My account</h1></div>
@@ -231,7 +232,7 @@ function account(p: Person) {
       ${session.local && p.admin ? `<div class="hint">To return after signing out, generate a fresh link.${command}</div>` : ""}
     </section></div>`;
 }
-const policies: Record<string, [string, string]> = {
+const policies: Record<Session["registration"], [string, string]> = {
   closed: [
     "Invitation only",
     "New accounts need a valid invitation. Domain rules are paused.",
@@ -573,11 +574,14 @@ async function act(b: HTMLButtonElement) {
     page = d.nav;
     await reload();
   } else if (d.setup) {
-    const k = d.setup;
+    const k = d.setup,
+      name = names[k],
+      logo = logos[k];
+    if (!name || !logo) throw Error("Unknown sign-in provider.");
     setup({
       provider: k,
-      name: names[k],
-      logo: logos[k],
+      name,
+      logo,
       site: session.site,
       origin: settings.origin,
       local: session.local,
@@ -666,7 +670,7 @@ async function act(b: HTMLButtonElement) {
   }
 }
 async function decide(action: string, id: number) {
-  const u = people.find((p) => p.id === id)!;
+  const u = people.find((p) => p.id === id);
   const reason: Record<string, string> = {
     grant:
       "This member can invite people who will be approved after verifying the invited address. Only administrators manage accounts and settings.",
@@ -679,15 +683,17 @@ async function decide(action: string, id: number) {
     approve: "This person will be able to see the member directory.",
     restore: "The account will be pending until you approve it.",
   };
+  const title = actions[action];
+  if (!u || !title || !reason[action]) throw Error("Unknown member or action.");
   if (
     await ask(
-      actions[action] + " " + u.name + "?",
+      title + " " + u.name + "?",
       (u.email || "Account #" + id) + " · " + reason[action],
       action === "grant"
         ? "Grant permission"
         : action === "revoke"
           ? "Revoke permission"
-          : actions[action],
+          : title,
     )
   ) {
     await save(
@@ -745,7 +751,9 @@ app.addEventListener("submit", (e) => {
             : "Submission failed. See invitation history.",
         );
     } else if (f.id === "registration") {
-      const value = String(values.get("policy"));
+      const value = values.get("policy");
+      if (value !== "closed" && value !== "automatic" && value !== "review")
+        throw Error("Invalid registration policy.");
       if (
         value !== session.registration &&
         (await ask(

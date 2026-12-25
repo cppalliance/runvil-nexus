@@ -1,0 +1,127 @@
+/* Shared geometry for the application and every page of the guide. */
+:root {
+  scrollbar-gutter: stable;
+  --pad: clamp(12px, 4vw, 72px);
+  --frame: min(1440px, 100% - 2 * var(--pad));
+  --height: 64px;
+  --bar: #16181c;
+  --brand-text: #f8f6f0;
+  --brand-gold: #f2bd73;
+  --brand-edge: #303339;
+}
+:root[data-theme="light"] {
+  --bar: #fffefa;
+  --brand-text: #191b1e;
+  --brand-gold: #88500e;
+  --brand-edge: #dedbd4;
+}
+header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  height: var(--height);
+  background: var(--bar);
+  border-bottom: 1px solid var(--brand-edge);
+  container-type: inline-size;
+}
+.bar,
+.wordmark,
+.docs-home {
+  display: flex;
+  align-items: center;
+}
+.bar {
+  width: var(--frame);
+  margin-inline: auto;
+  height: 100%;
+  gap: clamp(4px, 1.6vw, 20px);
+  color: var(--brand-text);
+  font:
+    550 14px/1.4 system-ui,
+    sans-serif;
+}
+.wordmark,
+.docs-home {
+  text-decoration: none;
+  color: inherit;
+  white-space: nowrap;
+  min-height: 44px;
+}
+.wordmark {
+  font:
+    700 clamp(14px, 1.2vw + 9px, 21px) / 1.2 "Cascadia Code",
+    Consolas,
+    monospace;
+  letter-spacing: -0.05em;
+  gap: clamp(4px, 1vw, 10px);
+}
+.wordmark i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #66c68b;
+  box-shadow: 0 0 12px #69ca8866;
+}
+.wordmark b,
+.docs-home:hover {
+  color: var(--brand-gold);
+}
+.wordmark span {
+  opacity: 0.7;
+  font-weight: 400;
+}
+.docs-home {
+  gap: inherit;
+  font-weight: 620;
+}
+.docs-home::before {
+  content: "";
+  height: 20px;
+  border-inline-start: 1px solid var(--brand-edge);
+}
+.bar .square {
+  width: 38px;
+  height: 40px;
+  flex: none;
+  padding: 0;
+}
+.bar .icon {
+  width: 18px;
+  height: 18px;
+}
+.bar a:focus-visible {
+  outline: 2px solid var(--brand-gold);
+  outline-offset: 2px;
+}
+@container (width < 800px) {
+  .bar .hostname,
+  .bar .launch {
+    display: none;
+  }
+}
+@container (width < 608px) {
+  .bar .lookup span,
+  .bar .lookup kbd,
+  .bar .me > span:last-child:not(.avatar) {
+    display: none;
+  }
+  .bar .lookup,
+  .bar .me {
+    min-width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+@container (width < 384px) {
+  .bar {
+    gap: 4px;
+  }
+  .wordmark i {
+    display: none;
+  }
+  .bar .square,
+  .bar .me {
+    width: 32px;
+    min-width: 32px;
+  }
+}

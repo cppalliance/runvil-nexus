@@ -78,7 +78,9 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     }
     let mut res = next.run(req).await;
     let headers = res.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     headers.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
@@ -94,9 +96,35 @@ async fn health(State(app): State<App>) -> Result<&'static str> {
 async fn index() -> Html<&'static str> {
     Html(include_str!("../web/src/index.html"))
 }
+// Generated from the design Markdown and local assets. No runtime file access.
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist/docs.rs"));
+
+async fn docs(uri: axum::http::Uri) -> Response {
+    let path = uri.path().strip_prefix("/docs/").unwrap_or("");
+    if let Some((mime, bytes)) = doc_asset(path) {
+        let mut response = ([(header::CONTENT_TYPE, mime)], bytes).into_response();
+        if path.starts_with("static/") {
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=31536000, immutable"),
+            );
+        }
+        response
+    } else if doc_asset(&format!("{path}/")).is_some() {
+        axum::response::Redirect::permanent(&format!("/docs/{path}/")).into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
 fn routes(app: App) -> Router {
     Router::new()
         .route("/", get(index))
+        .route(
+            "/docs",
+            get(|| async { axum::response::Redirect::permanent("/docs/") }),
+        )
+        .route("/docs/", get(docs))
+        .route("/docs/{*path}", get(docs))
         .route("/join", get(index))
         .route("/people", get(index))
         .route("/account", get(index))
@@ -116,7 +144,7 @@ fn routes(app: App) -> Router {
             get(|| async {
                 (
                     [(header::CONTENT_TYPE, "text/css")],
-                    include_str!("../web/src/app.css"),
+                    include_str!("../web/dist/app.css"),
                 )
             }),
         )

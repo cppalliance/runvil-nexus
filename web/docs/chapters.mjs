@@ -1,0 +1,355 @@
+// The design documents own the long-form text. Each chapter adds a short
+// introduction and a self-contained, illustrative exchange.
+export const groups = ["The vision", "Working together", "Behind the scenes"];
+
+export const chapters = [
+  {
+    slug: "foundations",
+    group: 0,
+    label: "Human judgment",
+    lead: "A developer remembers one old client. A dozen people avoid shipping a breaking change.",
+    alt: "Two developers lean over a hand-drawn diagram in a sunlit workshop.",
+    example: "The question that saved a migration",
+    turns: [
+      [
+        "Vinnie",
+        "Migration plan",
+        "We can replace the old customer ID in the next release.",
+        "See the review",
+      ],
+      [
+        "Alice",
+        "Review · Public API",
+        "What happens to the clients that still send the old identifier?",
+        "See what changed",
+      ],
+      [
+        "Vinnie",
+        "Revision 2",
+        "Keep both identifiers for one release. Log old requests so we know when the last client has moved.",
+      ],
+    ],
+  },
+  {
+    slug: "workshop",
+    group: 0,
+    label: "A day in Workshop",
+    image: "research-in-context",
+    lead: "Michael has two hours of research. Vinnie has an agent halfway through a plan. One click brings the two together.",
+    alt: "Michael offers research beside the signature field in Vinnie’s plan, with an Add to Context action.",
+    example: "Put Michael’s finding to work",
+    turns: [
+      [
+        "Michael",
+        "Research · Section 3",
+        "I can reproduce the failure on the second request. Keep the empty block if it carries a signature.",
+        "Add to Context",
+      ],
+      [
+        "Vinnie",
+        "Active session · Replay design",
+        "I’ve added Michael’s two-request example. Check the proposed declaration against both requests.",
+        "See the agent’s reply",
+      ],
+      [
+        "Agent",
+        "Reply to Vinnie",
+        "The plan drops signed blocks when the text is empty. I’d preserve the original order and add a replay test.",
+        "Publish the revision",
+      ],
+      [
+        "Vinnie",
+        "Revision 2 · Shared with Michael",
+        "The plan now keeps signed blocks. Michael, can you check the replay test against your example?",
+      ],
+    ],
+  },
+  {
+    slug: "people-and-projects",
+    group: 0,
+    label: "People and projects",
+    lead: "A discovery in one project can answer a question in another. The person who sees the connection gets to make it.",
+    alt: "A research note connects two project folders on a shared worktable.",
+    example: "A finding crosses projects",
+    turns: [
+      [
+        "Maya",
+        "Parser project",
+        "I wrote down what happens when the parser meets an empty message. The Gateway team just hit the same case.",
+        "Check the audience",
+      ],
+      [
+        "Maya",
+        "Publication preview",
+        "The Gateway team can read the example. My private log stays in the Parser project.",
+        "Share the example",
+      ],
+      [
+        "Michael",
+        "Gateway project",
+        "This explains our failing replay. I’ve attached your example to the compatibility plan.",
+      ],
+    ],
+  },
+  {
+    slug: "research-and-review",
+    group: 1,
+    label: "Research and plan review",
+    lead: "One question about a single number can change a public API while it’s still cheap to change.",
+    alt: "Alice asks whether a retry parameter means three attempts or three retries.",
+    example: "Prompt a teammate’s harness, with permission",
+    turns: [
+      [
+        "Alice",
+        "Comment on retry(request, 3)",
+        "Could your agent check how many times the caller actually sends the request?",
+        "See Vinnie’s inbox",
+      ],
+      [
+        "Vinnie",
+        "Prompt received · API design session",
+        "Alice wants to ask my agent about the retry count. I’ll forward that question and keep the rest of my conversation private.",
+        "Send to Agent",
+      ],
+      [
+        "Agent",
+        "Private reply to Vinnie",
+        "The first attempt plus three retries makes four sends. The name looks like a limit of three.",
+        "Share the finding",
+      ],
+      [
+        "Vinnie",
+        "Reply to Alice",
+        "Four sends. I’ve changed the parameter to max_attempts and added a test for three total sends.",
+      ],
+    ],
+  },
+  {
+    slug: "conversations",
+    group: 1,
+    label: "Conversations and huddles",
+    lead: "Say it on the walk to the train. By the time you sit down, the team can be discussing the right question.",
+    alt: "An engineer dictates “Keep the signature” into her phone on the station concourse.",
+    example: "From a voice note to a design decision",
+    turns: [
+      [
+        "Maya",
+        "Phone · Voice note preview",
+        "Keep the signature. Ask my agent which part of the plan drops it.",
+        "Send the transcript",
+      ],
+      [
+        "Agent",
+        "Private reply · Maya’s phone",
+        "Step four removes empty text blocks before checking for signatures. Want to show the team that passage?",
+        "Share the passage",
+      ],
+      [
+        "Maya",
+        "Huddle · Replay design",
+        "I’m sharing step four and the counterexample. Can we preserve signed blocks and still strip empty drafts?",
+        "Read the minutes",
+      ],
+      [
+        "Alice",
+        "Scribe minutes · Reviewed by Alice",
+        "We agreed to keep every signed block. Maya will add the two-request example before tomorrow’s review.",
+      ],
+    ],
+  },
+  {
+    slug: "learning-from-transcripts",
+    group: 1,
+    label: "Skillgate and transcripts",
+    lead: "“Show me.” Two words tell you almost nothing until you see the answer that prompted them.",
+    alt: "A private Skillgate view links a brief reply to an observation about asking for evidence.",
+    example: "Read the exchange like Skillgate",
+    turns: [
+      [
+        "Agent",
+        "Transcript · Previous turn",
+        "The parser lost a block.",
+        "Read the human reply",
+      ],
+      [
+        "Vinnie",
+        "Transcript · Human response",
+        "Show me.",
+        "Reveal the observation",
+      ],
+      [
+        "Skillgate",
+        "Private observation",
+        "When the agent reported a missing block, the developer asked to see an example.",
+        "Compare another exchange",
+      ],
+      [
+        "Skillgate",
+        "Same words, different context",
+        "After “Would you like to see the mockup?”, the same reply accepts an offer. The preceding turn changes what we can observe.",
+      ],
+    ],
+  },
+  {
+    slug: "tools-and-experiments",
+    group: 1,
+    label: "Tools and experiments",
+    lead: "A good review helps one teammate. A shared review method can help the next hundred.",
+    alt: "A proposed pipeline connects What to Steal, Architect and Library Review.",
+    example: "Follow a three-tool pipeline",
+    turns: [
+      [
+        "Michael",
+        "01 · What to Steal",
+        "Compare how three libraries handle retries. Keep the citations and flag any ambiguity in their examples.",
+        "Pass findings to Architect",
+      ],
+      [
+        "Vinnie",
+        "02 · Architect",
+        "Two libraries disagree on whether the first call counts. I’ll record our decision in the plan and spell out the limit.",
+        "Run Library Review",
+      ],
+      [
+        "Alice",
+        "03 · Library Review",
+        "I expected three sends. The example shows four. Let’s fix the example, then publish the review method for other teams.",
+      ],
+    ],
+  },
+  {
+    slug: "privacy",
+    group: 2,
+    label: "Privacy and authority",
+    lead: "Keep the freedom to think out loud. Choose exactly which part of a conversation someone else can see.",
+    alt: "A sharing preview shows two selected collaborators and a private remainder.",
+    example: "Share one passage",
+    turns: [
+      [
+        "Vinnie",
+        "Private transcript · 46 turns",
+        "My experiment includes a useful result and a long detour. Only two turns matter to this review.",
+        "Preview the audience",
+      ],
+      [
+        "Vinnie",
+        "Selected turns 18–19 · Alice and Michael",
+        "The two reviewers can read the selected exchange. The rest of the session and its attachments stay private.",
+        "Share selection",
+      ],
+      [
+        "Alice",
+        "Review thread",
+        "I can see the example and your correction. I’ll ask before forwarding this to a different project.",
+      ],
+    ],
+  },
+  {
+    slug: "inference",
+    group: 2,
+    label: "Inference on the Nexus",
+    lead: "What if a teammate already solved your problem six months ago, under a completely different name?",
+    alt: "A researcher discovers related notes and their authors in a network of shared evidence.",
+    example: "Find the person behind a result",
+    turns: [
+      [
+        "Alice",
+        "Search · Empty message",
+        "Why does request two fail when request one works?",
+        "Find related research",
+      ],
+      [
+        "Nexus",
+        "Possible match · Published six months ago",
+        "Michael called it “signed block replay.” Section 3 describes the same sequence. The report used an earlier client.",
+        "Inspect the evidence",
+      ],
+      [
+        "Michael",
+        "Original research · Section 3",
+        "The second call needs the signed block even when its text is empty. Here are both requests so you can try them with the current client.",
+      ],
+    ],
+  },
+  {
+    slug: "information-model",
+    group: 2,
+    label: "The information model",
+    lead: "Follow a line of code back to the decision, the evidence and the people who put it there.",
+    alt: "A connected document history traces Michael’s research through Alice’s review to Vinnie’s revision.",
+    example: "Trace a decision backwards",
+    turns: [
+      [
+        "Vinnie",
+        "Plan P17 · Revision 2",
+        "Preserve the original order of signed blocks. Why did we add that requirement?",
+        "Open contribution C9",
+      ],
+      [
+        "Michael",
+        "Contribution C9 · Research R4",
+        "I attached section 3 of my report to the original plan after Alice asked about empty text.",
+        "Open the original thread",
+      ],
+      [
+        "Alice",
+        "Thread T8 · Revision 1",
+        "If we discard a block whose text is empty, can we still send the next request to the provider?",
+      ],
+    ],
+  },
+  {
+    slug: "server",
+    group: 2,
+    label: "Running a Nexus",
+    lead: "A team can start on one machine. Its work should survive a move to the cloud, a lost connection or a change of editor.",
+    alt: "A small self-hosted computer beside a developer’s laptop, with a server room beyond.",
+    example: "When the network goes quiet",
+    turns: [
+      [
+        "Michael",
+        "Workshop · Research sent",
+        "My connection dropped just after I attached the report. Did Vinnie receive it?",
+        "Reconnect",
+      ],
+      [
+        "Nexus",
+        "Delivery history",
+        "The server already recorded contribution C9. The client can resume from that event without posting a second copy.",
+        "See the receiving end",
+      ],
+      [
+        "Vinnie",
+        "Inbox · One contribution",
+        "I have Michael’s report once. I’ll choose the session that needs it.",
+      ],
+    ],
+  },
+  {
+    slug: "first-system",
+    group: 2,
+    label: "The first working system",
+    lead: "Two people, two different agents and one better plan. That’s the first test of the whole idea.",
+    alt: "Two colleagues see a shared revision arrive on their separate laptops.",
+    example: "The smallest useful demonstration",
+    turns: [
+      [
+        "Vinnie",
+        "First publication",
+        "Here’s the draft of our new API. My editor and agent are still working on the implementation.",
+        "Join as Michael",
+      ],
+      [
+        "Michael",
+        "Independent review",
+        "My own harness found a caller that would break. I’ll send the example to Vinnie with a short explanation.",
+        "See the new plan",
+      ],
+      [
+        "Vinnie",
+        "Revision 2 · Published",
+        "I tried Michael’s example and changed the declaration. The review thread now links the evidence to the change.",
+      ],
+    ],
+  },
+];

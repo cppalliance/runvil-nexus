@@ -1,10 +1,10 @@
 # Runvil Nexus
 
-Runvil Nexus is the collaboration server for people who develop software with agents. We call it **the Nexus**. Runvil Workshop is one way to connect to it.
+Michael spends two hours tracking down a bug. He finds that one older client still depends on a field you’re about to remove. He attaches his evidence to your plan.
 
-A developer spends two hours investigating a question. A colleague working on a plan can put the result of those two hours into an ongoing agent conversation with one click. Six months later, a third person can find the same investigation, inspect the evidence, and use it for a purpose neither of the first two anticipated.
+With one click, you bring Michael’s research into the conversation you’re already having with your agent. You revise the plan before anyone writes code. Six months later, a teammate can still see why that field exists and check whether it’s safe to remove.
 
-The design question is how to make that transfer commonplace while leaving each person in command of their work.
+Runvil Nexus is the collaboration server that makes this possible. Your team shares what it learns, and each person decides what reaches their agent. We call it **the Nexus**. Runvil Workshop is one way to connect to it.
 
 ## Start here
 

@@ -2,6 +2,12 @@
 
 Nexus brings a team into one installation. This first cut covers the people directory, account profiles, registration and access control. See the [founding documents](design/README.md) and the [first browser release plan](plans/2026-12-24-1-first-browser-sign-in.plan.md) for the collaboration design.
 
+## Read the field guide
+
+Select **Docs** in the header or open [the local guide](http://localhost:18080/docs/). Anyone who can reach the server can read the guide. The examples are simulations and use no account data.
+
+Edit the chapter text in `design/*.md` and the chapter order, introductions and sample conversations in `web/docs/chapters.mjs`. Keep hero images in `design/images/` as JPEGs. From `web/`, run `npm ci` once and `npm run docs` to regenerate the static pages, search index and Rust asset map. The web build runs this step automatically. Rebuild Nexus to embed changes in the executable.
+
 ## Start on Windows
 
 Start Docker Desktop in Linux container mode. From the repository directory in PowerShell, run

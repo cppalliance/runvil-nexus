@@ -77,6 +77,17 @@ const admin = "/api/v1/admin",
 try {
   compose("up", "-d", "--build", "--wait");
   await ready();
+  const chapter = await fetch(origin + "/docs/workshop/");
+  assert.equal(chapter.headers.get("cache-control"), "no-store");
+  const assets = [...(await chapter.text()).matchAll(/(?:href|src)="(\/docs\/static\/[^"]+)"/g)];
+  assert.equal(assets.length, 4); // Two fonts, the stylesheet and the script.
+  for (const [, path] of assets) {
+    const res = await fetch(origin + path, { method: "HEAD" });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  }
+  const account = await fetch(origin + "/api/v1/me");
+  assert.equal(account.headers.get("cache-control"), "no-store");
   const first = await request("/api/v1/me");
   assert.ok(!first.claimed && first.demo && !first.configured);
   // The CLI goes through the same configuration and database guards as serve.

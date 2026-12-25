@@ -162,7 +162,6 @@ svg {
   min-width: 0;
 }
 .flex,
-.top,
 .me,
 .page-title,
 .tools,
@@ -171,8 +170,7 @@ svg {
 .check,
 .search,
 nav,
-.tabs,
-.brand {
+.tabs {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -191,34 +189,9 @@ nav,
 .setting {
   justify-content: space-between;
 }
-header,
 nav {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
-}
-.top {
-  max-width: 1280px;
-  margin: auto;
-  padding: 11px 24px;
-  min-height: 62px;
-}
-.brand {
-  font: 650 17px var(--mono);
-  letter-spacing: -0.05em;
-}
-.brand span {
-  color: var(--dim);
-  font-weight: 400;
-}
-.brand strong {
-  color: var(--accent);
-}
-.brand i {
-  width: 9px;
-  height: 9px;
-  background: #3fa266;
-  border-radius: 50%;
-  box-shadow: 0 0 9px #3fa26699;
 }
 .hostname {
   font: 12px var(--mono);
@@ -226,6 +199,7 @@ nav {
 }
 .me {
   padding: 2px 6px;
+  min-width: 0;
   max-width: 230px;
 }
 .me span:last-child:not(.avatar) {
@@ -259,7 +233,7 @@ dialog {
 .entrance {
   display: grid;
   place-items: center;
-  min-height: calc(93svh - 62px);
+  min-height: calc(93svh - var(--height));
   padding: 32px 14px;
 }
 .entrance-box,
@@ -273,6 +247,7 @@ dialog {
 .hero {
   display: block;
   width: 100%;
+  height: auto;
   aspect-ratio: 4;
   object-fit: cover;
   border-bottom: 1px solid var(--line);
@@ -809,13 +784,6 @@ button[data-action="approve"] svg {
     width: 100%;
     max-width: none;
   }
-  .hostname {
-    display: none;
-  }
-  .top {
-    padding: 9px 15px;
-    gap: 6px;
-  }
   .content {
     width: calc(100% - 28px);
   }
@@ -827,25 +795,12 @@ button[data-action="approve"] svg {
   nav .icon {
     display: none;
   }
-  nav button {
-    font-size: 12px;
-    padding-inline: 5px;
-  }
+
   .signup {
     padding: 15px;
   }
   .signup .flex button {
     flex-grow: 1;
-  }
-  .brand {
-    font-size: 15px;
-    gap: 6px;
-  }
-  .me > span:last-child:not(.avatar) {
-    display: none;
-  }
-  .me {
-    padding: 0 3px;
   }
   .center,
   .block {
@@ -880,6 +835,7 @@ button[data-action="approve"] svg {
     gap: 2px;
   }
   nav button {
+    font-size: 12px;
     gap: 6px;
     padding: 9px;
   }

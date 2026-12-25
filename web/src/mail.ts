@@ -32,7 +32,9 @@ function parseCredentials(contents: string) {
     .trim()
     .split(/\r?\n/)
     .map((line) => line.split(",").map((s) => s.trim().replace(/^"|"$/g, "")));
-  const header = rows[0].map((s) => s.toLowerCase().replace(/[ _-]/g, ""));
+  const header = (rows[0] ?? []).map((s) =>
+    s.toLowerCase().replace(/[ _-]/g, ""),
+  );
   const username = rows[1]?.[header.indexOf("smtpusername")];
   const password = rows[1]?.[header.indexOf("smtppassword")];
   if (rows.length !== 2 || !username || !password || !/^\w{20}$/.test(username))
