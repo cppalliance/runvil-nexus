@@ -23,6 +23,10 @@ export function icon(id: string) {
     search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6",
     key: "M10 15a5 5 0 1 1-2-2L19 2l3 3-3 3-2-2-2 2 2 2-3 3-1-1Z",
     close: "M6 6l12 12M6 18 18 6",
+    check: "M4 12l5 5L20 6",
+    invitations: "M3 5h18v14H3zM3 6l9 7 9-7",
+    copy: "M9 9h12v12H9zM15 6V3H3v12h3",
+    restore: "M4 10a8 8 0 1 1 2 8M4 4v6h6",
   };
   return (
     '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="' +

@@ -668,7 +668,113 @@ dialog p {
   text-align: center;
   margin: 18vh auto;
 }
+.signup {
+  padding: 16px 20px;
+  margin-bottom: 18px;
+}
+.signup p {
+  max-width: 64ch;
+}
+.signup input#join-url {
+  display: block;
+  width: min(35ch, 70vw);
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  font: 12px var(--mono);
+  color: var(--sub);
+}
+.count:not(:empty) {
+  padding: 2px 6px;
+  font: 12px var(--mono);
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--accent);
+}
+.policy {
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  cursor: pointer;
+}
+.policy input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0;
+}
+.policy b {
+  color: var(--text);
+}
+.policy small {
+  margin-top: 4px;
+}
+input {
+  accent-color: var(--accent);
+}
+.role {
+  margin-top: 7px;
+  cursor: pointer;
+}
+button[data-action="approve"] svg {
+  stroke-width: 2.4;
+}
+.badge.accepted {
+  color: var(--green);
+}
+.problem,
+.badge.failed,
+.badge.expired,
+.badge.revoked {
+  color: var(--red);
+}
+.draft {
+  color: var(--accent);
+  font-weight: 600;
+}
+.actions {
+  margin-top: 16px;
+}
+#invite {
+  align-items: flex-end;
+}
+#invite .grow {
+  min-width: min(100%, 220px);
+}
+#mail {
+  max-width: 460px;
+}
+#mail select {
+  color: var(--text);
+  background: var(--deep);
+  padding: 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+}
+.invite-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.1fr;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+}
+.person .avatar {
+  width: 48px;
+}
+.person [data-action] {
+  padding-inline: 10px;
+}
+.person [data-action] svg {
+  width: 16px;
+  height: 16px;
+}
 @media (max-width: 800px) {
+  .invite-row {
+    grid-template-columns: 1fr;
+  }
+  .invite-row .end {
+    justify-content: flex-start;
+  }
   .two {
     grid-template-columns: 1fr;
   }
@@ -698,6 +804,22 @@ dialog p {
   }
 }
 @media (max-width: 540px) {
+  nav {
+    overflow-x: auto;
+  }
+  nav .icon {
+    display: none;
+  }
+  nav button {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  .signup {
+    padding: 15px;
+  }
+  .signup .flex button {
+    flex-grow: 1;
+  }
   .brand {
     font-size: 15px;
     gap: 6px;

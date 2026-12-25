@@ -93,14 +93,49 @@ async fn session(
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     p: Profile,
     link: Option<Vec<u8>>,
+    invitation: Option<Vec<u8>>,
 ) -> Result<Response> {
+    let invite = if let Some(digest) = invitation {
+        if link.is_some() {
+            return Err(Error::denied("Cannot link an invitation."));
+        }
+        match crate::invitations::validate(&mut tx, &digest, &p).await {
+            Ok(id) => Some(id),
+            Err(e) => {
+                // Persist the failed attempt without creating a login.
+                if e.0 == axum::http::StatusCode::FORBIDDEN {
+                    tx.commit().await?;
+                }
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
     let user = users::admit(
         &mut tx,
         &p,
         link.as_deref(),
+        invite.is_some(),
         app.demo && !matches!(p.issuer.as_str(), "operator" | "local-test"),
     )
     .await?;
+    if let Some(id) = invite {
+        sqlx::query(
+            "UPDATE invitations SET state='accepted',accepted_by=$1,finished=now() WHERE id=$2",
+        )
+        .bind(user)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        users::audit(
+            &mut tx,
+            Some(user),
+            "Accepted invitation",
+            &format!("#{id}"),
+        )
+        .await?;
+    }
     let value = secret();
     sqlx::query("DELETE FROM sessions WHERE digest=$1 OR expires<=now()")
         .bind(sid(app, h))
@@ -162,11 +197,12 @@ pub async fn redeem(
         verified: false,
         picture: None,
     };
-    session(&app, &h, tx, profile, None).await
+    session(&app, &h, tx, profile, None, None).await
 }
 
 #[derive(Deserialize)]
 pub struct LocalRegistration {
+    invite: Option<String>,
     name: String,
     email: String,
     verified: bool,
@@ -201,7 +237,15 @@ pub async fn local(
     };
     let mut tx = app.pool.begin().await?;
     users::lock(&mut tx).await?;
-    session(&app, &h, tx, profile, None).await
+    session(
+        &app,
+        &h,
+        tx,
+        profile,
+        None,
+        input.invite.as_deref().map(hash),
+    )
+    .await
 }
 
 pub const GOOGLE_ISSUER: &str = "https://accounts.google.com";
@@ -298,6 +342,7 @@ fn resolve(
 }
 #[derive(Deserialize)]
 pub struct Intent {
+    invite: Option<String>,
     link: bool,
 }
 pub async fn start(
@@ -309,8 +354,17 @@ pub async fn start(
     if !users::claimed(&app.pool).await? {
         return Err(Error::denied("Sign-in unavailable."));
     }
+    if let Some(value) = &intent.invite {
+        let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM invitation_status WHERE digest=$1 AND dismissed IS NULL AND status IN ('manual','sent'))").bind(hash(value)).fetch_one(&app.pool).await?;
+        if !valid {
+            return Err(Error::denied("Invitation expired or unavailable."));
+        }
+    }
     let (creds, generation) = crate::providers::read(&app, &provider).await?;
     let direct = app.oidc.is_none();
+    if intent.link && intent.invite.is_some() {
+        return Err(Error::bad("Sign in separately to accept an invitation."));
+    }
     let linked = if intent.link {
         if app.demo {
             admin(&app, &h).await?;
@@ -382,8 +436,8 @@ pub async fn start(
     sqlx::query("DELETE FROM attempts WHERE expires<=now()")
         .execute(&app.pool)
         .await?;
-    sqlx::query("INSERT INTO attempts(state_hash,browser_hash,provider,nonce,verifier,link_session,generation) VALUES ($1,$2,$3,$4,$5,$6,$7)")
-        .bind(hash(&state)).bind(hash(&browser)).bind(provider).bind(nonce).bind(verifier.secret()).bind(linked).bind(generation).execute(&app.pool).await?;
+    sqlx::query("INSERT INTO attempts(state_hash,browser_hash,provider,nonce,verifier,link_session,generation,invitation) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
+        .bind(hash(&state)).bind(hash(&browser)).bind(provider).bind(nonce).bind(verifier.secret()).bind(linked).bind(generation).bind(intent.invite.as_deref().map(hash)).execute(&app.pool).await?;
     Ok((
         [(header::SET_COOKIE, cookie(&app, "attempt", &browser, 600))],
         Json(json!({"url":url.to_string()})),
@@ -433,10 +487,20 @@ async fn complete(app: App, h: HeaderMap, q: Callback, path: Option<String>) -> 
     match exchange(&app, &h, q, path).await {
         Ok(r) => r,
         Err(e) => {
-            let msg = if e.1 == "Account not linked." {
+            let msg = if e.1 == "Invitation expired or unavailable." {
+                "expired"
+            } else if e.1 == "Provider did not verify the invited address." {
+                "mismatch"
+            } else if e.1 == "Account needs administrator review." {
+                "conflict"
+            } else if e.1 == "Registration is invitation only." {
+                "closed"
+            } else if e.1 == "Account not linked." {
                 "unlinked"
             } else if e.1 == "This account has been decommissioned." {
                 "disabled"
+            } else if e.1 == "Request declined." {
+                "declined"
             } else if e.1.starts_with("That ") {
                 "linked"
             } else {
@@ -450,10 +514,52 @@ async fn complete(app: App, h: HeaderMap, q: Callback, path: Option<String>) -> 
 async fn exchange(app: &App, h: &HeaderMap, q: Callback, path: Option<String>) -> Result<Response> {
     let fail = || Error::denied("Login failed.");
 
-    let (provider,nonce,verifier,link,version):(String,String,String,Option<Vec<u8>>,i64)=sqlx::query_as(
-        "DELETE FROM attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires>now() RETURNING provider,nonce,verifier,link_session,generation")
-        .bind(hash(&q.state.ok_or_else(fail)?)).bind(digest(app,h,"attempt")).fetch_optional(&app.pool).await?.ok_or_else(fail)?;
-    let code = q.code.ok_or_else(fail)?;
+    let attempt: Attempt = sqlx::query_as(
+        "DELETE FROM attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires>now()
+         RETURNING provider,nonce,verifier,link_session,generation,invitation",
+    )
+    .bind(hash(&q.state.ok_or_else(fail)?))
+    .bind(digest(app, h, "attempt"))
+    .fetch_optional(&app.pool)
+    .await?
+    .ok_or_else(fail)?;
+    let invite = attempt.invitation.clone();
+    let result = finish_exchange(app, h, q.code, path, attempt).await;
+    if result.is_err()
+        && let Some(digest) = invite
+    {
+        sqlx::query("UPDATE invitations SET failure='Provider sign-in was canceled or failed.' WHERE digest=$1 AND failure IS NULL AND state IN ('sent','manual') AND expires>now()")
+            .bind(digest).execute(&app.pool).await?;
+    }
+    result
+}
+
+#[derive(sqlx::FromRow)]
+struct Attempt {
+    provider: String,
+    nonce: String,
+    verifier: String,
+    link_session: Option<Vec<u8>>,
+    generation: i64,
+    invitation: Option<Vec<u8>>,
+}
+async fn finish_exchange(
+    app: &App,
+    h: &HeaderMap,
+    code: Option<String>,
+    path: Option<String>,
+    attempt: Attempt,
+) -> Result<Response> {
+    let Attempt {
+        provider,
+        nonce,
+        verifier,
+        link_session: link,
+        generation: version,
+        invitation: invite,
+    } = attempt;
+    let fail = || Error::denied("Login failed.");
+    let code = code.ok_or_else(fail)?;
     if link.as_ref().is_some_and(|l| *l != sid(app, h)) {
         return Err(fail());
     }
@@ -475,12 +581,18 @@ async fn exchange(app: &App, h: &HeaderMap, q: Callback, path: Option<String>) -
         .as_ref()
         .filter(|_| matches!(provider.as_str(), "github" | "facebook"))
     {
+        let recipient = if let Some(digest) = invite.as_deref() {
+            sqlx::query_scalar::<_,String>("SELECT email FROM invitation_status WHERE digest=$1 AND status IN ('sent','manual') AND dismissed IS NULL").bind(digest).fetch_optional(&app.pool).await?
+        } else {
+            None
+        };
         crate::social::exchange(
             &provider,
             config,
             &redirect(app, &provider),
             &code,
             &verifier,
+            recipient.as_deref(),
         )
         .await?
     } else {
@@ -561,7 +673,7 @@ async fn exchange(app: &App, h: &HeaderMap, q: Callback, path: Option<String>) -
     if !allowed {
         return Err(fail());
     }
-    session(app, h, tx, p, link).await
+    session(app, h, tx, p, link, invite).await
 }
 
 fn google_photo(value: &str) -> bool {

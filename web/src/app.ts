@@ -9,18 +9,23 @@ type Person = {
   avatar: string | null;
   picture?: string | null;
   admin: boolean;
+  operator: boolean;
   providers: string[];
   status: "active" | "pending" | "disabled";
   joined: string;
   admission: string;
   seen: string;
+  decided?: string;
+  revision: number;
 };
 type Session = {
   user: Person | null;
+  review: { revision: number; pending: number } | null;
   site: string;
   local: boolean;
   demo: boolean;
   claimed: boolean;
+  registration: "review" | "closed" | "automatic";
   configured: boolean;
   available: string[];
   providers: string[];
@@ -34,6 +39,14 @@ type Settings = {
   version: string;
 };
 
+import {
+  invitations,
+  invitationRows,
+  showLink,
+  type Inbox,
+  type Issued,
+} from "./invitations";
+let inbox: Inbox;
 import { setup } from "./setup";
 import { icon, logos } from "./icons";
 
@@ -59,7 +72,9 @@ const date = (s: string) =>
 const el = <T extends HTMLElement = HTMLElement>(s: string) =>
   document.querySelector<T>(s)!;
 const initial = new URL(location.href);
+let invite = new URLSearchParams(initial.hash.slice(1)).get("invite");
 let token = new URLSearchParams(initial.hash.slice(1)).get("operator");
+if (token !== null) invite = null;
 const failure = initial.searchParams.get("error");
 history.replaceState({}, "", location.pathname);
 let session: Session,
@@ -113,7 +128,7 @@ function avatar(p: Person) {
     .map((n) => Array.from(n)[0])
     .join("")
     .toUpperCase();
-  return `<span class="avatar"><span>${esc(initials)}</span>${p.avatar ? `<img referrerpolicy="no-referrer" alt="" src="${esc(p.avatar)}">` : ""}</span>`;
+  return `<span class="avatar"><span>${esc(initials)}</span>${p.avatar ? `<img loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(p.avatar)}">` : ""}</span>`;
 }
 document.addEventListener(
   "error",
@@ -148,7 +163,21 @@ function signIn() {
   const admin = token !== null;
   const first = !session.claimed;
   const local = session.local;
-  const external = providers();
+  const external = invite && session.demo ? "" : providers();
+  const invited = invite !== null;
+  const closed = session.registration === "closed";
+  const title = invited
+    ? "Accept your invitation"
+    : page === "join" && !closed
+      ? "Join " + esc(session.site)
+      : "Sign in to " + esc(session.site);
+  const welcome = invited
+    ? "Use a provider that verifies the invited email address. The one-time link expires after 24 hours."
+    : closed
+      ? "New accounts require an invitation. Existing members can sign in below."
+      : session.registration === "automatic"
+        ? "Sign in to join. New accounts are approved automatically unless they need an identity check."
+        : "First sign-in creates a request for approval. Returning members can use the same button.";
   let body = "";
   if (admin) {
     body = `<h1>${first ? "Set up your Nexus" : "Administrator sign-in"}</h1>
@@ -159,8 +188,9 @@ function signIn() {
       ${local ? `<div class="hint"><b>Running locally?</b> In the Nexus directory, run ${command} Open the private link it prints within ten minutes.</div>` : ""}
       <button class="secondary" id="refresh">${icon("refresh")} Check again</button>`;
   } else {
-    body = `<h1>Sign in to Runvil Nexus</h1><p>${esc(session.site)} · ${esc(location.hostname)}</p>
-      ${external ? `<div class="stack">${external}</div><p class="caption">${session.demo ? "For linked administrator accounts only." : "Your first sign-in requests access. Return with the same provider."}</p>` : ""}
+    body = `<h1>${title}</h1><p>${welcome}</p>
+      ${external ? `<div class="stack">${external}</div><p class="caption">${session.demo ? "For linked administrator accounts only." : esc(location.host)}</p>` : ""}
+      ${invited ? '<button id="cancel-invite">Leave invitation</button>' : ""}
       ${
         session.demo
           ? `<form id="local" class="stack left">
@@ -173,7 +203,7 @@ function signIn() {
       </form>`
           : ""
       }
-      ${!session.demo && !external ? "<p>Sign-in is unavailable. Contact the server operator.</p>" : ""}
+      ${!session.demo && !external ? '<p>Registration is waiting for the administrator to enable a sign-in provider.</p><button id="refresh" class="secondary">Check again</button>' : ""}
       ${local ? `<details><summary>Administrator sign-in</summary>Run this command and open the one-time link.${command}</details>` : ""}`;
   }
   return `<main class="entrance"><section class="panel entrance-box"><img class="hero" src="/hero.jpg" alt=""><div class="center">${body}</div></section></main>`;
@@ -185,45 +215,80 @@ function account(p: Person) {
       <form id="profile">
         <div class="portrait" id="portrait">${avatar(p)}</div>
         <div class="flex wrap"><label class="file secondary">Choose photo<input type="file" id="image" accept="image/jpeg,image/png,image/webp"></label>
-        <button type="button" id="reset-photo">${p.picture ? "Use provider photo" : "Use initials"}</button></div>
-        <small>Square crop · JPEG, PNG or WebP · Up to 5 MB</small>
+        ${p.picture ? '<button type="button" id="reset-photo">Use provider photo</button>' : ""}
+        <button type="button" id="initials">Use initials</button></div>
+        <small>JPEG, PNG or WebP · Up to 5 MB</small>
         <label>Display name<input required name="name" maxlength="80" value="${esc(p.name)}"></label>
         <button class="primary">Save profile</button>
       </form></section>
     <section class="panel block"><h2>Sign-in &amp; access</h2>
-      <dl><dt>Role</dt><dd>${p.admin ? "Administrator" : "Member"}</dd>
+      <dl><dt>Role</dt><dd>${p.admin ? "Administrator" : p.status === "pending" ? "Awaiting approval" : p.operator ? "Operator" : "Member"}</dd>
       <dt>Account</dt><dd>${esc(p.email ?? (p.admin ? "Server operator" : "No email supplied"))}</dd>
       <dt>Connected</dt><dd>${p.providers.map(label).join(", ")}</dd></dl>
-      ${providers(p) ? `<p>Connect within ten minutes of signing in. A provider photo appears automatically unless you uploaded a photo.</p><div class="stack">${providers(p)}</div>` : ""}
+      ${p.status === "active" && providers(p) ? `<p>Connect within ten minutes of signing in. A provider photo appears automatically unless you uploaded a photo.</p><div class="stack">${providers(p)}</div>` : ""}
       ${p.admin ? '<button class="secondary" data-nav="admin">Set up sign-in providers</button>' : ""}
       ${session.local && p.admin ? `<div class="hint">To return after signing out, generate a fresh link.${command}</div>` : ""}
     </section></div>`;
+}
+const policies: Record<string, [string, string]> = {
+  closed: [
+    "Invitation only",
+    "New accounts need a valid invitation. Domain rules are paused.",
+  ],
+  review: [
+    "Review registrations",
+    "Anyone can request access. Verified addresses on approved domains can join immediately.",
+  ],
+  automatic: [
+    "Automatic approval",
+    "Anyone who signs in can join immediately. Repeated verified addresses still require review.",
+  ],
+};
+function group(u: Person) {
+  return u.status === "disabled" && u.admission === "Declined"
+    ? "declined"
+    : u.status;
+}
+function signup() {
+  if (!session.demo && !session.configured)
+    return `<section class="panel signup block flex between wrap"><div><h2>Registration is offline</h2><small>Enable a sign-in provider to accept requests.</small></div><button class="primary" data-nav="admin">Set up registration</button></section>`;
+  return `<section class="panel signup flex between wrap"><div><b>${policies[session.registration][0]}</b>
+ ${session.registration !== "closed" ? `<input readonly aria-label="Public registration link" id="join-url" value="${esc(location.origin)}/join">` : ""}</div>
+ <div class="flex wrap">${session.registration !== "closed" ? `<button id="copy-join" class="secondary">${icon("copy")} Copy signup link</button>` : ""}
+ <button class="primary" data-nav="invitations">${icon("invitations")} Invite by email</button></div></section>`;
 }
 function directory(p: Person) {
   const tabs = [
     ["all", "All"],
     ["pending", "Pending"],
     ["active", "Active"],
-    ["disabled", "Decommissioned"],
+    ["declined", "Declined"],
+    ["disabled", "Removed"],
   ];
   return `<div class="page-title"><div><div class="eyebrow">${esc(session.site)}</div><h1>People</h1></div>
     <button class="secondary" id="refresh">${icon("refresh")} Refresh</button></div>
-    <div class="panel"><div class="tools"><div class="tabs">${p.admin ? tabs.map(([s, t]) => `<button data-filter="${s}" aria-pressed="${s === filter}">${t} <b>${people.filter((u) => s === "all" || u.status === s).length}</b></button>`).join("") : `<h2>Members · ${people.length}</h2>`}</div>
+    ${p.admin ? signup() : ""}
+    <div class="panel"><div class="tools"><div class="tabs">${p.admin ? tabs.map(([s, t]) => `<button data-filter="${s}" aria-pressed="${s === filter}">${t} <b>${people.filter((u) => s === "all" || group(u) === s).length}</b></button>`).join("") : `<h2>Members · ${people.length}</h2>`}</div>
     <label class="search">${icon("search")}<input id="query" type="search" aria-label="Find people" value="${esc(search)}" placeholder="Find people"></label></div>
     <div id="list"></div></div>`;
 }
 const actions: Record<string, string> = {
   approve: "Approve",
   reject: "Decline",
-  disable: "Decommission",
+  disable: "Remove",
+  grant: "Grant operator access to",
+  revoke: "Revoke operator access for",
   restore: "Restore for review",
 };
 function rows() {
   const admin = session.user!.admin;
   const visible = people.filter(
     (u) =>
-      (filter === "all" || filter === u.status) &&
-      [u.name, u.email].join(" ").toLowerCase().includes(search.toLowerCase()),
+      (filter === "all" || filter === group(u)) &&
+      [u.name, u.email, ...(u.providers || []).map((k) => names[k])]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.toLowerCase()),
   );
   el("#list").innerHTML =
     visible
@@ -240,21 +305,38 @@ function rows() {
       <div class="identity">${avatar(u)}<div><b>${esc(u.name)}</b>
       <small>${admin ? esc(u.email ?? u.providers.map((k) => names[k]).join(", ")) : "Joined " + date(u.joined)}</small>
       ${admin && u.email ? `<small>${u.verified ? "Verified" : "Unverified"} · ${u.providers.map(label).join(", ")}</small>` : ""}</div></div>
-      <div><span class="badge ${u.status}">${u.admin ? "Administrator" : u.status === "active" ? "Active" : u.status === "pending" ? "Pending" : "Decommissioned"}</span>
-      ${admin ? `<small>${esc(u.admission)} · ${date(u.joined)}</small>` : ""}</div>
-      <div class="flex wrap end">${buttons.map((a) => `<button class="${a === "approve" ? "primary" : a === "disable" || a === "reject" ? "danger" : "secondary"}" data-action="${a}" data-id="${u.id}">${actions[a]}</button>`).join("")}</div>
+      <div><span class="badge ${u.status}">${u.admin ? "Administrator" : u.status === "active" ? (u.operator ? "Operator" : "Active") : u.status === "pending" ? "Pending" : group(u) === "declined" ? "Declined" : "Removed"}</span>
+      ${
+        admin
+          ? `<small>${esc(u.admission)} · ${date(u.decided || u.joined)}</small>
+      ${admin && !u.admin && u.status === "active" ? `<label class="check role"><input type="checkbox" data-role="${u.id}" aria-label="Operator for ${esc(u.name)}" ${u.operator ? "checked" : ""}> Operator</label>` : ""}`
+          : ""
+      }</div>
+      <div class="flex wrap end">${buttons.map((a) => `<button class="${a === "approve" ? "primary" : a === "disable" || a === "reject" ? "danger" : "secondary"}" data-action="${a}" data-id="${u.id}" aria-label="${actions[a]} ${esc(u.name)}">${icon(a === "approve" ? "check" : a === "restore" ? "restore" : "close")}${actions[a]}</button>`).join("")}</div>
     </article>`;
       })
       .join("") || '<div class="empty">No people match this view.</div>';
 }
 function adminPage() {
   return `<div class="page-title"><div><div class="eyebrow">${esc(session.site)}</div><h1>Administration</h1></div>
-    <button class="secondary" data-nav="people" data-pending="yes">Review pending (${people.filter((p) => p.status === "pending").length})</button></div>
+    <button class="secondary" data-nav="people" data-pending="yes">Review pending (<span id="review-total">${people.filter((p) => p.status === "pending").length}</span>)</button></div>
     <div class="two"><div class="columns">
-    <section class="panel block"><h2>Automatic approval</h2>
+    <section class="panel block"><h2>Registration</h2>
+    <form id="registration">
+    ${Object.entries(policies)
+      .map(
+        ([k, [title, detail]]) =>
+          `<label class="policy"><input name="policy" type="radio" value="${k}" ${session.registration === k ? "checked" : ""}><span><b>${title}</b><small>${detail}</small></span></label>`,
+      )
+      .join("")}
+    <button class="primary">Save policy</button></form>
+    <button class="secondary wide" data-nav="invitations">${icon("invitations")} Manage invitations · ${inbox.items.length}</button>
+    </section>
+    <section class="panel block"><h2>Approved domains</h2>
+    ${session.registration !== "review" ? "<small>These rules apply in review mode only.</small>" : ""}
     <p>New accounts with a verified address at an exact domain join immediately. Repeat addresses need review. Changes apply to future registrations.</p>
     <form class="flex wrap" id="domain"><input class="grow" name="domain" required maxlength="253" placeholder="cppalliance.org" aria-label="Domain"><button class="primary">Add domain</button></form>
-    ${settings.domains.map((d) => `<div class="setting"><span class="mono">${esc(d)}</span><button class="danger" data-remove="${esc(d)}">Remove</button></div>`).join("") || "<small>No domains added. Review each request manually.</small>"}
+    ${settings.domains.map((d) => `<div class="setting"><span class="mono">${esc(d)}</span><button class="danger" data-remove="${esc(d)}">Remove</button></div>`).join("") || "<small>No approved domains.</small>"}
     </section>
     <section class="panel block"><h2>Installation</h2><dl><dt>Address</dt><dd>${esc(settings.origin)}</dd><dt>Version</dt><dd>${esc(settings.version)}</dd><dt>Database</dt><dd class="ok">Connected</dd><dt>Registration</dt><dd>${session.demo ? "Local testing" : session.configured ? "External sign-in" : "Offline"}</dd></dl></section>
     </div><section class="panel block"><h2>Sign-in providers</h2><p>${settings.broker ? "These connections are managed by the configured broker." : session.demo ? "Each provider connects directly to this Nexus. In local test mode, only the administrator can link a real login." : "Register each service for this Nexus. Save the credentials here, then connect your own account."}</p>
@@ -273,25 +355,33 @@ function adminPage() {
         })
         .join("")}
     </section></div>
+    <section class="panel history"><div class="tools"><h2>Invitations</h2><div class="flex wrap"><button data-invite="clear" class="danger">Clear all</button><button data-nav="invitations" class="secondary">Invite by email</button></div></div>
+    <div id="invite-rows">${invitationRows(inbox, true)}</div></section>
     <section class="panel block history"><div class="flex between"><h2>Recent activity</h2><button id="refresh">${icon("refresh")} Refresh</button></div>
      ${settings.events.map((a) => `<div class="event"><time>${esc(new Date(a.date).toLocaleString())}</time><b>${esc(a.actor)}</b><span>${esc(a.action)} · ${esc(a.detail)}</span></div>`).join("")}
     </section>`;
 }
 function draw() {
   const p = session.user;
-  const active = p?.status === "active";
-  const pending = `<main class="entrance"><section class="panel center"><div class="eyebrow">Approval pending</div><h1>Your request is in</h1><p>${esc(p?.name)}, an administrator at ${esc(session.site)} needs to approve your account before you can see other members.</p><button id="refresh" class="primary">Check access</button></section></main>`;
+  const active = p?.status === "active" && invite === null && token === null;
+  const pending =
+    p && !active
+      ? `<main class="content"><section class="panel block signup flex between wrap">
+  <div><div class="eyebrow">Approval pending</div><h1>Your request is in</h1>
+  <p>${esc(session.site)} will show your profile to an administrator. You can update it while you wait. This page checks for approval automatically.</p></div>
+  <button id="refresh" class="secondary">${icon("refresh")} Check access</button></section>${account(p)}</main>`
+      : "";
   const nav = active
-    ? `<nav>${["people", "account", ...(p.admin ? ["admin"] : [])].map((k) => `<button data-nav="${k}" aria-current="${page === k ? "page" : "false"}">${icon(k)}${k === "admin" ? "Admin" : k === "account" ? "Account" : "People"}</button>`).join("")}</nav>`
+    ? `<nav>${["people", ...(p.operator || p.admin ? ["invitations"] : []), "account", ...(p.admin ? ["admin"] : [])].map((k) => `<button data-nav="${k}" aria-current="${page === k ? "page" : "false"}">${icon(k)}${k === "invitations" ? "Invites" : k === "admin" ? "Admin" : k === "account" ? "Account" : "People"}${k === "people" && p.admin ? `<span class="count" id="pending-count" aria-live="polite">${session.review?.pending || ""}</span>` : ""}</button>`).join("")}</nav>`
     : "";
   app.innerHTML =
     brand() +
     nav +
-    (token !== null || !p
+    (token !== null || invite !== null || !p
       ? signIn()
       : !active
         ? pending
-        : `<main class="content">${session.demo ? '<div class="demo">Local testing · Test identities are simulated. Use sample data only.</div>' : ""}${page === "admin" ? adminPage() : page === "account" ? account(p) : directory(p)}</main>`);
+        : `<main class="content">${session.demo ? '<div class="demo">Local testing · Test identities are simulated. Use sample data only.</div>' : ""}${page === "invitations" ? invitations(inbox, p.admin, session.demo, session.configured || session.demo) : page === "admin" ? adminPage() : page === "account" ? account(p) : directory(p)}</main>`);
   if (document.querySelector("#list")) {
     rows();
     const query = el<HTMLInputElement>("#query");
@@ -313,13 +403,20 @@ async function reload() {
   session = next;
   avatarData = undefined;
   const p = next.user;
-  const signedIn = p?.status === "active" && token === null;
-  if (!signedIn) page = "";
+  const signedIn = p?.status === "active" && token === null && invite === null;
+  if (!signedIn)
+    page = invite !== null || (!p && page === "join" && !token) ? "join" : "";
   else if (
-    !["account", "people", "admin"].includes(page) ||
+    !["account", "people", "admin", "invitations"].includes(page) ||
+    (page === "invitations" && !p.admin && !p.operator) ||
     (page === "admin" && !p.admin)
   )
     page = p.admin ? "people" : "account";
+  if (page === "invitations" || page === "admin") {
+    const received = await api<Inbox>("/api/v1/invitations");
+    if (generation !== epoch) return;
+    inbox = received;
+  }
   if (page === "people" || page === "admin") {
     const [directory, config] = await Promise.all([
       api<Person[]>("/api/v1/people"),
@@ -364,11 +461,66 @@ async function save(path: string, data: unknown, message: string) {
   notify(message);
 }
 async function launch(provider: string, link: boolean) {
-  const r = await api<{ url: string }>("/auth/login/" + provider, { link });
+  const r = await api<{ url: string }>("/auth/login/" + provider, {
+    link,
+    invite,
+  });
   location.assign(r.url);
 }
 async function act(b: HTMLButtonElement) {
   const d = b.dataset;
+  if (b.id === "cancel-invite") {
+    invite = null;
+    await reload();
+    return;
+  }
+  if (b.id === "disconnect-mail") {
+    if (
+      await ask(
+        "Disconnect mail server?",
+        "You can still send invitations manually.",
+        "Disconnect",
+      )
+    )
+      await save("/api/v1/admin/mail", null, "Mail server disconnected.");
+    return;
+  }
+  if (d.invite) {
+    const item = inbox.items.find((i) => i.id === Number(d.id));
+    if (d.invite === "again") {
+      if (page === "admin") {
+        page = "invitations";
+        history.pushState({}, "", "/invitations");
+        await reload();
+      }
+      const field = el<HTMLInputElement>("#invite input");
+      field.value = item!.email;
+      field.focus();
+      field.scrollIntoView({ block: "center" });
+      return;
+    }
+    const clear = d.invite === "clear";
+    const title = clear
+      ? "Clear all invitations"
+      : d.invite === "dismiss"
+        ? "Dismiss invitation"
+        : "Revoke invitation";
+    if (
+      await ask(
+        title + "?",
+        (clear ? "This removes all entries from the list." : item!.email) +
+          " Unused links will stop working. Existing members keep access.",
+        title,
+      )
+    ) {
+      await save(
+        "/api/v1/invitations/manage",
+        { action: d.invite, id: item?.id },
+        "Invitation list updated.",
+      );
+    }
+    return;
+  }
   if (b.id === "theme") {
     theme = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
@@ -417,7 +569,7 @@ async function act(b: HTMLButtonElement) {
       },
     });
   } else if (d.connection) {
-    const link = !!session.user;
+    const link = !!session.user && invite === null;
     if (
       link &&
       !(await ask(
@@ -466,36 +618,67 @@ async function act(b: HTMLButtonElement) {
       { kind: "provider", value: d.provider, enabled },
       "Sign-in settings saved.",
     );
-  } else if (d.action) {
-    const u = people.find((p) => p.id === Number(d.id))!;
-    const reason: Record<string, string> = {
-      disable:
-        "All sessions will end. Linked logins will be blocked. The account record will remain.",
-      reject:
-        "This request will be declined and sign-in blocked until you restore the account.",
-      approve: "This person will be able to see the member directory.",
-      restore: "The account will be pending until you approve it.",
-    };
-    if (
-      await ask(
-        actions[d.action] + " " + u.name + "?",
-        (u.email || "Account #" + d.id) + " · " + reason[d.action],
-        actions[d.action],
-      )
-    ) {
-      await save(
-        "/api/v1/admin/users/" + d.id,
-        { action: d.action },
-        "Account updated.",
-      );
+  } else if (b.id === "copy-join") {
+    const url = location.origin + "/join";
+    try {
+      await navigator.clipboard.writeText(url);
+      notify("Registration link copied.");
+    } catch {
+      el<HTMLInputElement>("#join-url").select();
+      notify("Copy the selected registration link.");
     }
-  } else if (b.id === "reset-photo") {
-    avatarData = "";
+  } else if (d.action) {
+    await decide(d.action, Number(d.id));
+  } else if (b.id === "reset-photo" || b.id === "initials") {
+    avatarData = b.id === "initials" ? "initials" : "";
     el("#portrait").innerHTML = avatar({
       ...session.user!,
-      avatar: session.user!.picture ?? null,
+      avatar: avatarData ? null : (session.user!.picture ?? null),
     });
     el<HTMLInputElement>("#image").value = "";
+  }
+}
+async function decide(action: string, id: number) {
+  const u = people.find((p) => p.id === id)!;
+  const reason: Record<string, string> = {
+    grant:
+      "This member can invite people who will be approved after verifying the invited address. Only administrators manage accounts and settings.",
+    revoke:
+      "This removes invitation permission and revokes their unused invitations.",
+    disable:
+      "All sessions will end. Linked logins will be blocked. The account record will remain.",
+    reject:
+      "This request will be declined and sign-in blocked until you restore the account.",
+    approve: "This person will be able to see the member directory.",
+    restore: "The account will be pending until you approve it.",
+  };
+  if (
+    await ask(
+      actions[action] + " " + u.name + "?",
+      (u.email || "Account #" + id) + " · " + reason[action],
+      action === "grant"
+        ? "Grant permission"
+        : action === "revoke"
+          ? "Revoke permission"
+          : actions[action],
+    )
+  ) {
+    await save(
+      "/api/v1/admin/users/" + id,
+      { action: action, revision: u.revision },
+      u.name +
+        " · " +
+        (
+          {
+            grant: "Operator granted",
+            revoke: "Operator revoked",
+            approve: "Approved",
+            disable: "Access removed",
+            reject: "Declined",
+            restore: "Returned to pending",
+          } as Record<string, string>
+        )[action],
+    );
   }
 }
 app.addEventListener("click", (e) => {
@@ -507,7 +690,56 @@ app.addEventListener("submit", (e) => {
   const f = e.target as HTMLFormElement,
     values = new FormData(f);
   void run(async () => {
-    if (f.id === "domain") {
+    if (f.id === "invite") {
+      const email = String(values.get("email")).trim();
+      const manual =
+        session.demo ||
+        !inbox.smtp ||
+        (e.submitter as HTMLButtonElement)?.name === "manual";
+      if (
+        !manual &&
+        !(await ask(
+          "Send invitation?",
+          email + " will receive a 24-hour link for automatic approval.",
+          "Send invitation",
+        ))
+      )
+        return;
+      const result = await api<Issued>("/api/v1/invitations", {
+        email,
+        manual,
+      });
+      if (manual) showLink(result, email, session.demo);
+      await reload();
+      if (!manual)
+        notify(
+          result.status === "sent"
+            ? "Submitted to mail server."
+            : "Submission failed. See invitation history.",
+        );
+    } else if (f.id === "mail") {
+      const config = Object.fromEntries(values);
+      await save(
+        "/api/v1/admin/mail",
+        { ...config, port: Number(config.port) },
+        "Mail server verified and saved.",
+      );
+    } else if (f.id === "registration") {
+      const value = String(values.get("policy"));
+      if (
+        value !== session.registration &&
+        (await ask(
+          "Change registration?",
+          policies[value][1] + " Existing accounts stay unchanged.",
+          "Save policy",
+        ))
+      )
+        await save(
+          "/api/v1/admin",
+          { kind: "registration", enabled: true, value },
+          "Registration policy saved.",
+        );
+    } else if (f.id === "domain") {
       const value = String(values.get("domain")).trim().toLowerCase();
       if (
         await ask(
@@ -527,7 +759,9 @@ app.addEventListener("submit", (e) => {
         name: values.get("name"),
         email: values.get("email"),
         verified: values.has("verified"),
+        invite,
       });
+      invite = null;
       await reload();
     } else if (f.id === "profile") {
       await save(
@@ -540,6 +774,14 @@ app.addEventListener("submit", (e) => {
 });
 app.addEventListener("change", (e) => {
   const input = e.target as HTMLInputElement;
+  if (input.dataset.role) {
+    const grant = input.checked;
+    input.checked = !grant;
+    void run(() =>
+      decide(grant ? "grant" : "revoke", Number(input.dataset.role)),
+    );
+    return;
+  }
   const file = input.files?.[0];
   if (input.id !== "image" || !file) return;
   void run(async () => {
@@ -581,31 +823,99 @@ window.addEventListener("popstate", () => {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
-window.setInterval(async () => {
-    if (document.hidden || document.querySelector("dialog[open]") || !session?.user) return;
+let polling = false;
+async function poll() {
+  if (
+    polling ||
+    document.hidden ||
+    document.querySelector("dialog[open]") ||
+    !session?.user ||
+    token ||
+    invite
+  )
+    return;
+  const current = epoch;
+  polling = true;
   try {
     const next = await api<Session>("/api/v1/me");
+    if (current !== epoch || document.querySelector("dialog[open]")) return;
     if (
       next.user?.id !== session.user.id ||
-      next.user?.status !== session.user.status
-    )
+      next.user.status !== session.user.status ||
+      next.user.operator !== session.user.operator ||
+      next.user.admin !== session.user.admin
+    ) {
       await reload();
+      return;
+    }
+    if (next.review && next.review.revision !== session.review?.revision) {
+      if (page === "people" || page === "admin") {
+        const changed = await api<Person[]>("/api/v1/people");
+        if (current !== epoch || document.querySelector("dialog[open]")) return;
+        people = changed;
+        document
+          .querySelectorAll<HTMLButtonElement>("[data-filter]")
+          .forEach((b) => {
+            b.querySelector("b")!.textContent = String(
+              people.filter(
+                (u) =>
+                  b.dataset.filter === "all" || group(u) === b.dataset.filter,
+              ).length,
+            );
+          });
+        if (page === "people") rows();
+      }
+      session.review = next.review;
+      const pending = next.review.pending;
+      const count = document.querySelector("#pending-count");
+      if (count) count.textContent = pending ? String(pending) : "";
+      const total = document.querySelector("#review-total");
+      if (total) total.textContent = String(pending);
+    }
+    if (page === "admin" || page === "invitations") {
+      const result = await api<Inbox>("/api/v1/invitations");
+      if (current !== epoch || document.querySelector("dialog[open]")) return;
+      if (JSON.stringify(result.items) !== JSON.stringify(inbox.items)) {
+        inbox.items = result.items;
+        el("#invite-rows").innerHTML = invitationRows(
+          inbox,
+          session.user.admin,
+        );
+      }
+    }
   } catch {
-    /* Retry on the next poll. */
+    /* Retry when the connection returns. */
+  } finally {
+    polling = false;
   }
-}, 15000);
+}
+window.setInterval(poll, 15000);
+document.addEventListener("visibilitychange", poll);
+window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#invite=")) location.reload();
+});
 void run(reload);
 if (initial.searchParams.get("created") === "github")
   notify("GitHub credentials saved. Choose Connect to link your account.");
 if (failure)
   notify(
-    failure === "manifest"
-      ? "GitHub setup failed or expired. Try again from Admin."
-      : failure === "unlinked"
-        ? "This login is not linked to the administrator. Sign in with a console link first."
-        : failure === "disabled"
-          ? "This account was decommissioned."
-          : failure === "linked"
-            ? "This login is already in use. Accounts were left unchanged."
-            : "Sign-in was canceled or could not be verified.",
+    failure === "closed"
+      ? "Registration is invitation only. Ask an operator for a link."
+      : failure === "mismatch"
+        ? "Email mismatch. Reopen the invitation with an account that verifies the invited address."
+        : failure === "expired"
+          ? "This invitation is expired, revoked or already used. Request a new link."
+          : failure === "conflict"
+            ? "This account needs administrator review. Contact your Nexus administrator."
+            : failure === "manifest"
+              ? "GitHub setup failed or expired. Try again from Admin."
+              : failure === "unlinked"
+                ? "This login is not linked to the administrator. Sign in with a console link first."
+                : failure === "declined"
+                  ? "Your registration was declined. Contact the administrator to request another review."
+                  : failure === "disabled"
+                    ? "This account was decommissioned."
+                    : failure === "linked"
+                      ? "This login is already in use. Accounts were left unchanged."
+                      : "Sign-in was canceled or could not be verified.",
   );

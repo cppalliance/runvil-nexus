@@ -29,13 +29,40 @@ Set `NEXUS_PORT` in an untracked `.env` to change the local port. The browser or
 
 **Use sample data only.** Compose defaults to `NEXUS_LOCAL_TEST=true`. Anyone who can reach this local server can reopen an ordinary test account by entering its email. The verification checkbox simulates a trusted provider claim. Never share or tunnel this instance. Server-console access is still required for the administrator.
 
-1. Keep your administrator window open. Under **Admin → Automatic approval**, add `cppalliance.org`. The initial list is empty.
-2. Open a private browser window at the ordinary address. Register `michael@example.test`. The request waits for approval. In the administrator window, open **People → Pending** and refresh if necessary. Approve Michael. He can choose **Check access** or wait for the next check.
+1. Keep your administrator window open. Under **Admin → Approved domains**, add `cppalliance.org`. The initial list is empty.
+2. Open a private browser window at the ordinary address. Register `michael@example.test`. The request waits for approval. In the administrator window, open **People → Pending**. The list updates every 15 seconds while visible. Approve Michael. He can choose **Check access** or wait for the next check.
 3. Sign out in the private window. Register `alex@cppalliance.org` with **Simulate a verified address** checked. Alex gets immediate access. An unverified address or an address at `sub.cppalliance.org` waits for review. The rule checks a new registration once. Changing a rule leaves existing accounts alone.
-4. In **People**, decommission Alex. The server revokes every session and blocks future sign-ins for all linked identities. A previously open page checks session state every 15 seconds while visible. **Restore for review** brings the account back to Pending. Approval and a fresh login are required.
+4. In **People**, choose **Remove** beside Alex. The server revokes every session and blocks future sign-ins for all linked identities. A previously open page checks session state every 15 seconds while visible. **Restore for review** brings the account back to Pending. Approval and a fresh login are required.
 5. Check **Admin → Recent activity** for the last 100 events. Ordinary members see active profiles only. Emails, login details, pending requests, declined requests, disabled accounts and administrative settings are private to the administrator.
 
-A profile uses an available provider image or initials by default. Choose a JPEG, PNG or WebP up to 5 MB to override it. The browser crops a 192 × 192 JPEG. The server validates dimensions, size and decoding before saving. All avatar frames are rounded rectangles.
+A profile uses an available provider image or initials by default. Choose a JPEG, PNG or WebP up to 5 MB to override it. The browser crops a 192 × 192 JPEG. The server validates dimensions, size and decoding before saving. Choose **Use initials** to hide the provider photo. All avatar frames are rounded rectangles. A pending member can edit their own profile while waiting. Uploaded pictures require permission to view the corresponding profile.
+
+## Run registration
+
+The administrator chooses a policy in **Admin → Registration**. Changes affect future registrations. Accounts already pending still need a decision or a valid invitation.
+
+| Policy | Who gets in |
+| --- | --- |
+| Review registrations (default) | Visitors can request access at `/join`. Only verified matches for an exact approved domain bypass the queue. |
+| Invitation only | New accounts need an invitation. Existing members can still sign in. |
+| Automatic approval | Any new provider login can join, even if the service supplies no verified email. A repeated verified address still goes to review. |
+
+Use **People → Copy signup link** to share the public registration page. In **Pending**, confirm the identity before using **Approve** or **Decline**. Display names and uploaded photos are editable. People separates declined requests from removed members. Either can return to the review queue. Removal revokes sessions immediately and preserves the account history.
+
+### Invite a teammate
+
+1. Under **People**, check **Operator** on an active member to let them invite others. Operators see and revoke their own invitations. Only the administrator manages users, settings and the full log. Removing an operator or unchecking the box revokes their outstanding invitations.
+2. Open **Invites** and enter one email address. With manual sending, select **Prepare email**, open the draft and send it in your mail app. Alternatively, copy the private link before closing the dialog. The cleartext link is shown once. Local test mode offers a preview link only.
+3. The recipient opens the link within 24 hours and signs in through an enabled provider that verifies that exact email address. GitHub can match a verified secondary address too. Services that omit verification cannot redeem the invitation. A matching existing pending identity can join. A conflicting identity, removed account or mismatched address receives no access.
+4. Under **Admin → Invitations**, check the outcome. **Invite again** fills in the address for a replacement. **Revoke** invalidates the link and keeps the entry visible. **Dismiss** or **Clear all** hides the corresponding entries and invalidates any links still open. Accepted memberships remain active. Audit records are retained.
+
+The database holds a digest for each invitation. Login attempts carry that digest through the provider redirect. Admission checks the current permission, expiry, address and unused status in the same transaction as account creation. Each sender can issue up to 50 invitations in an hour.
+
+### Enable automatic mail
+
+On a real installation open **Invites → Set up automatic email**. Enter a sender, host, SMTP username and SMTP password. Select implicit TLS on 465 or required STARTTLS on 587. **Test and save** verifies the encrypted connection before saving credentials under the installation encryption key. Back up the key along with the database. The administrator can disconnect mail at any time.
+
+For Amazon SES use SMTP credentials for the chosen region, a verified sender, and production access for arbitrary recipients. A successful submission means the mail service accepted the message. Later bounces and manual delivery are outside this log. SMTP errors, interrupted submissions, failed identity checks, expired invitations and successful acceptances remain visible until dismissal.
 
 ## Register sign-in providers for this Nexus
 
@@ -81,7 +108,7 @@ docker compose -p nexus-identity --env-file .env.identity exec nexus nexus admin
 
 Use the new operator link. Configure access rules afresh. The database records its mode on first startup. Switching modes requires a different database, even if there are no users yet.
 
-Set up the providers in this installation's Admin page. Verify sign-in and the trustworthiness of any verified email claim before enabling a domain rule. Addresses without verification require review. A rule grants admission once. It does not monitor continued employment.
+Set up the providers in this installation's Admin page. Verify sign-in and the trustworthiness of any verified email claim before enabling a domain rule. In review mode, addresses without verification require review. A rule grants admission once. It does not monitor continued employment.
 
 For an existing installation using an Auth0 broker, keep `OIDC_ISSUER` (HTTPS with trailing slash), `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` configured together. This optional mode delegates provider configuration to the broker and uses `/auth/callback` with `client_secret_post`. In this mode the Admin page offers switches for `github`, `google-oauth2`, `facebook`, `apple` and `windowslive`. Changing identity issuers does not migrate accounts.
 
@@ -91,8 +118,8 @@ The permanent identity key is issuer plus subject. Sign in through the same prov
 
 The Docker build uses Node.js to check and bundle TypeScript, then Rust embeds the assets into one executable. PostgreSQL 17 runs separately. Rust applies migrations on startup. To build outside Docker, run `npm ci` and `npm run build` in `web`, then `cargo build --locked` at the repository root. The executable needs `DATABASE_URL` and uses `NEXUS_LISTEN` and `NEXUS_ORIGIN` for the listener and browser address.
 
-For the end-to-end local checks, run `node tests/smoke.mjs` with Node 22 or later and Docker Compose on PATH. It builds a separate, randomly named project and removes its own test data on exit. For the Rust checks, build the web assets first and run `cargo test --locked`. The simulated tests do not exercise the external provider round trip.
+For the end-to-end local checks, run `node tests/smoke.mjs` with Node 22 or later and Docker Compose on PATH. It builds a separate, randomly named project and removes its own test data on exit. For the Rust checks, build the web assets first and run `cargo test --locked`. The simulated tests do not exercise the external provider round trip. Run `node tests/interface.cjs` with jsdom 26 on the Node module path after building the web assets to check the four interface roles.
 
 ## Before public deployment
 
-The planned public address is `https://nexus.runvil.org`. No infrastructure is provisioned here. Use a fresh, private PostgreSQL database and managed secrets, disable local testing, configure HTTPS and preserve the public Host header at the proxy. Register each callback shown in Admin for that deployment. Verify the live connection names, subject prefixes, email claims, cancellation and linking behavior, session security, backups and restore before inviting the team. Add request throttling at the public ingress. Keep the local Compose credentials and test data private.
+See the deployment files in `deploy/`. Each installation uses its own HTTPS origin. Use a fresh, private PostgreSQL database and managed secrets, disable local testing, configure HTTPS and preserve the public Host header at the proxy. Register each callback shown in Admin for that deployment. Verify the live connection names, subject prefixes, email claims, cancellation and linking behavior, session security, backups and restore before inviting the team. Add request throttling at the public ingress. Keep the local Compose credentials and test data private.

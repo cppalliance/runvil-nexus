@@ -1,4 +1,5 @@
 mod auth;
+mod invitations;
 mod providers;
 mod social;
 mod users;
@@ -96,9 +97,11 @@ async fn index() -> Html<&'static str> {
 fn routes(app: App) -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/join", get(index))
         .route("/people", get(index))
         .route("/account", get(index))
         .route("/admin", get(index))
+        .route("/invitations", get(index))
         .route(
             "/hero.jpg",
             get(|| async {
@@ -129,6 +132,13 @@ fn routes(app: App) -> Router {
         .route("/health", get(health))
         .route("/api/v1/me", get(users::me).post(users::profile))
         .route("/api/v1/people", get(users::directory))
+        .route("/api/v1/avatars/{id}", get(users::avatar))
+        .route(
+            "/api/v1/invitations",
+            get(invitations::list).post(invitations::create),
+        )
+        .route("/api/v1/invitations/manage", post(invitations::manage))
+        .route("/api/v1/admin/mail", post(invitations::configure))
         .route("/api/v1/admin", get(users::settings).post(users::policy))
         .route("/api/v1/admin/providers/{provider}", post(providers::save))
         .route("/api/v1/admin/github-manifest", post(providers::manifest))

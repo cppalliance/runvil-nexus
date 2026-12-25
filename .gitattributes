@@ -1,0 +1,2 @@
+# SQLx verifies the bytes of every previously applied migration.
+migrations/*.sql text eol=lf

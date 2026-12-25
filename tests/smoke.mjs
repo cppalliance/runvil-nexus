@@ -91,6 +91,7 @@ try {
     );
   }
   await request("/people");
+  await request("/join");
   await request("/api/v1/unknown", "", undefined, 404);
   await register("premature@example.test", true, 403);
   const stale = grant(),
@@ -123,8 +124,15 @@ try {
     .split(";")[0];
   const owner = await me(op);
   assert.ok(owner.admin);
-  const change = (id, action, status = 200) =>
-    request(admin + "/users/" + id, op, { action }, status);
+  const record = async (id) =>
+    (await request(directory, op)).find((p) => p.id === id);
+  const change = async (id, action, status = 200, expected) =>
+    request(
+      admin + "/users/" + id,
+      op,
+      { action, revision: expected ?? (await record(id)).revision },
+      status,
+    );
   await change(owner.id, "disable", 400);
   const policy = (kind, value, enabled, status = 200) =>
     request(admin, op, { kind, value, enabled }, status);
@@ -138,7 +146,42 @@ try {
   assert.equal((await me(guest)).status, "pending");
   await request(directory, guest, undefined, 403);
   await request(admin, guest, undefined, 403);
+  const review = (await request("/api/v1/me", op)).review;
+  assert.equal(review.pending, 1);
+  assert.equal((await request("/api/v1/me", guest)).review, null);
+  await request("/api/v1/me", "", { name: "Anonymous" }, 403);
+  await request(
+    admin + "/users/" + id,
+    guest,
+    { action: "approve", revision: review.revision },
+    403,
+  );
+  // Plain black 192px JPEG, encoded once to keep this test dependency-free.
+  const jpeg =
+    "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCADAAMADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD8qqKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//Z";
+  await request("/api/v1/me", guest, { name: "Applicant", avatar: jpeg });
+  const photo = (await me(guest)).avatar;
+  assert.ok(photo.startsWith("/api/v1/avatars/" + id + "?v="));
+  assert.equal((await record(id)).name, "Applicant");
+  await request(photo, "", undefined, 404);
+  await request("/api/v1/avatars/" + owner.id, guest, undefined, 404);
+  const checkPhoto = async (cookie) => {
+    const response = await fetch(origin + photo, { headers: { cookie } });
+    assert.equal(response.headers.get("content-type"), "image/jpeg");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(
+      "data:image/jpeg;base64," +
+        Buffer.from(await response.arrayBuffer()).toString("base64"),
+      jpeg,
+    );
+  };
+  await checkPhoto(op);
+  await checkPhoto(guest);
+  await change(id, "approve", 400, review.revision);
+  await change(id, "disable", 400);
   await change(id, "approve");
+  await change(id, "reject", 400);
+  assert.equal((await request("/api/v1/me", op)).review.pending, 0);
   assert.equal((await me(guest)).status, "active");
   const configPath = admin + "/providers/";
   const fixture = {
@@ -148,6 +191,8 @@ try {
   await request(configPath + "github", guest, fixture, 403);
   await request(admin + "/github-manifest", guest, {}, 403);
   const { manifest, state } = await request(admin + "/github-manifest", op, {});
+  assert.equal(manifest.url, origin);
+  assert.equal("hook_attributes" in manifest, false);
   assert.equal(manifest.redirect_url, origin + "/admin/github-return");
   assert.deepEqual(manifest.callback_urls, [origin + "/auth/callback/github"]);
   assert.deepEqual(manifest.default_permissions, { emails: "read" });
@@ -225,11 +270,26 @@ try {
   await request("/api/v1/me", guest, { name: "Ada" });
   const member = await register("member@CPPAlliance.org");
   assert.equal((await me(member)).status, "active");
+  await checkPhoto(member);
+  await request(
+    admin + "/users/" + id,
+    member,
+    { action: "disable", revision: (await record(id)).revision },
+    403,
+  );
   const unverified = await register("new@cppalliance.org", false);
   assert.equal((await me(unverified)).status, "pending");
+  await request(photo, unverified, undefined, 404);
+  await request("/api/v1/me", unverified, { name: "Pending", avatar: jpeg });
+  await request((await me(unverified)).avatar, member, undefined, 404);
   const sub = await register("new@sub.cppalliance.org");
   assert.equal((await me(sub)).status, "pending");
-  await change((await me(sub)).id, "reject");
+  const subId = (await me(sub)).id;
+  await change(subId, "reject");
+  assert.equal((await record(subId)).admission, "Declined");
+  await register("new@sub.cppalliance.org", true, 403);
+  await change(subId, "restore");
+  await change(subId, "reject");
   assert.equal(await me(sub), null);
   const publicList = await request(directory, member);
   assert.ok(
@@ -241,6 +301,12 @@ try {
   const other = await register("guest@example.test");
   assert.equal((await me(other)).name, "Ada");
   await change(id, "disable");
+  assert.equal((await record(id)).admission, "Decommissioned");
+  assert.ok((await record(id)).decided);
+  await request(photo, member, undefined, 404);
+  await checkPhoto(op);
+  await request("/api/v1/me", guest, { name: "Disabled" }, 403);
+  assert.ok(!(await request(directory, member)).some((p) => p.id === id));
   for (const cookie of [guest, other]) {
     assert.equal(await me(cookie), null);
     await request(directory, cookie, undefined, 403);
@@ -251,6 +317,13 @@ try {
     (await me(await register("guest@example.test"))).status,
     "pending",
   );
+  const restored = await register("guest@example.test");
+  await request("/api/v1/me", restored, { name: "Ada", avatar: "initials" });
+  assert.equal((await me(restored)).avatar, null);
+  assert.ok((await me(restored)).initials_only);
+  await request(photo, op, undefined, 404);
+  await request("/api/v1/me", restored, { name: "Ada", avatar: "" });
+  assert.equal((await me(restored)).initials_only, false);
   await policy("domain", "cppalliance.org", false);
   assert.equal(
     (await me(await register("later@cppalliance.org"))).status,
@@ -269,6 +342,162 @@ try {
     ),
   );
   assert.equal((await request(directory, op)).length, 6);
+  const invites = "/api/v1/invitations";
+  const inventory = async (user = op) => (await request(invites, user)).items;
+  const issue = async (email, user = op) => {
+    const result = await request(invites, user, { email, manual: true });
+    const url = new URL(result.url);
+    assert.equal(url.origin, origin);
+    assert.equal(url.pathname, "/join");
+    assert.equal(url.search, "");
+    const token = new URLSearchParams(url.hash.slice(1)).get("invite");
+    assert.equal(token.length, 43);
+    assert.ok(!JSON.stringify(await inventory()).includes(token));
+    return token;
+  };
+  const use = (email, invite, verified = true, status = 303) =>
+    request(
+      "/auth/local",
+      "",
+      { email, invite, verified, name: "Invitee" },
+      status,
+    );
+  const manage = (action, id, user = op, status = 200) =>
+    request(invites + "/manage", user, { action, id }, status);
+  const memberId = (await me(member)).id;
+  await request("/invitations");
+  await request(invites, member, undefined, 403);
+  await request(
+    invites,
+    member,
+    { email: "invite@test.org", manual: true },
+    403,
+  );
+  await request(invites, op, { email: "invalid", manual: true }, 400);
+  await request(invites, op, { email: "nobody@test.org", manual: false }, 400);
+  await request(
+    admin + "/mail",
+    op,
+    {
+      host: "bad",
+      port: 25,
+      username: "",
+      password: "",
+      from: "sender@test.org",
+    },
+    400,
+  );
+  await change(memberId, "grant");
+  assert.equal((await me(member)).operator, true);
+  await request(admin, member, undefined, 403);
+  await request(admin + "/mail", member, null, 403);
+  await request(
+    admin + "/users/" + id,
+    member,
+    { action: "grant", revision: 1 },
+    403,
+  );
+  await policy("registration", "closed", true);
+  await register("stranger@test.org", true, 403);
+  assert.equal(
+    (await me(await register("member@cppalliance.org"))).id,
+    memberId,
+  );
+  const invited = await issue("Invited@example.test", member);
+  const start = await fetch(origin + "/auth/login/github", {
+    method: "POST",
+    headers: {
+      origin,
+      "X-Nexus-Request": "1",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ link: false, invite: invited }),
+  });
+  assert.equal(start.status, 200);
+  const destination = new URL((await start.json()).url);
+  assert.ok(!destination.href.includes(invited));
+  const cancel = await fetch(
+    origin +
+      "/auth/callback/github?error=access_denied&state=" +
+      destination.searchParams.get("state"),
+    {
+      redirect: "manual",
+      headers: { cookie: start.headers.getSetCookie()[0].split(";")[0] },
+    },
+  );
+  assert.equal(cancel.headers.get("location"), "/?error=login");
+  assert.match((await inventory())[0].failure, /canceled/);
+  const [firstInvite] = await inventory();
+  assert.equal(
+    Date.parse(firstInvite.expires) - Date.parse(firstInvite.created),
+    86400000,
+  );
+  await use("different@example.test", invited, true, 403);
+  await use("invited@example.test", invited, false, 403);
+  assert.match((await inventory())[0].failure, /verify/);
+  const accepted = await use("INVITED@example.test", invited);
+  assert.equal((await me(accepted)).status, "active");
+  assert.equal((await inventory())[0].status, "accepted");
+  await use("invited@example.test", invited, true, 403);
+  const pendingInvite = await issue("guest@example.test");
+  assert.equal((await inventory(member)).length, 1);
+  await manage("revoke", (await inventory())[0].id, member, 400);
+  assert.equal(
+    (await me(await use("guest@example.test", pendingInvite))).id,
+    id,
+  );
+  assert.equal((await me(restored)).status, "active");
+  const expired = await issue("expired@test.org");
+  compose(
+    "exec",
+    "-T",
+    "db",
+    "psql",
+    "-U",
+    "nexus",
+    "-c",
+    "UPDATE invitations SET expires=now()-interval '1 minute' WHERE email='expired@test.org'",
+  );
+  assert.equal((await inventory())[0].status, "expired");
+  await use("expired@test.org", expired, true, 403);
+  await request(
+    "/auth/login/github",
+    "",
+    { link: false, invite: expired },
+    403,
+  );
+  const revoked = await issue("revoked@test.org", member);
+  await change(memberId, "revoke");
+  assert.equal((await inventory())[0].status, "revoked");
+  await use("revoked@test.org", revoked, true, 403);
+  await request(invites, member, undefined, 403);
+  await policy("registration", "automatic", true);
+  const automatic = await register("automatic@test.org");
+  assert.equal((await me(automatic)).status, "active");
+  await change((await me(automatic)).id, "disable");
+  await register("automatic@test.org", true, 403);
+  await request(
+    invites,
+    op,
+    { email: "automatic@test.org", manual: true },
+    400,
+  );
+  await policy("registration", "review", true);
+  await policy("registration", "unknown", true, 400);
+  await manage("dismiss", firstInvite.id);
+  const replaced = await issue("duplicate@test.org");
+  const replacement = await issue("duplicate@test.org");
+  await use("duplicate@test.org", replaced, true, 403);
+  const latest = (await inventory())[0];
+  await manage("revoke", latest.id);
+  await use("duplicate@test.org", replacement, true, 403);
+  const cleared = await issue("clear@test.org");
+  await manage("clear");
+  assert.equal((await inventory()).length, 0);
+  await use("clear@test.org", cleared, true, 403);
+  console.log(
+    "Passed registration modes, invitation ownership, matching, expiry, rejection, replay, revocation, dismissal and operator checks.",
+  );
   await request("/auth/logout", op, {});
   assert.equal(await me(op), null);
   const again = await request("/auth/operator", "", grant(), 303);

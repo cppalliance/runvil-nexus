@@ -75,31 +75,35 @@ impl Credentials {
             .map_err(|_| bad())?;
         jsonwebtoken::encode(&header,&json!({"iss":self.team_id,"iat":iat,"exp":iat+300,"aud":"https://appleid.apple.com","sub":self.client_id}),&key).map_err(|_|bad())
     }
-    fn seal(&self, key: &LessSafeKey, provider: &str) -> Result<Vec<u8>> {
-        let mut bytes = serde_json::to_vec(self).map_err(|_| Error::bad("Invalid credentials."))?;
-        let mut nonce = [0; 12];
-        OsRng.fill_bytes(&mut nonce);
-        key.seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(nonce),
+}
+pub(crate) fn seal(value: &impl Serialize, key: &LessSafeKey, provider: &str) -> Result<Vec<u8>> {
+    let mut bytes = serde_json::to_vec(value).map_err(|_| Error::bad("Invalid credentials."))?;
+    let mut nonce = [0; 12];
+    OsRng.fill_bytes(&mut nonce);
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(nonce),
+        Aad::from(provider.as_bytes()),
+        &mut bytes,
+    )
+    .map_err(|_| Error::bad("Could not protect credentials."))?;
+    bytes.extend_from_slice(&nonce);
+    Ok(bytes)
+}
+pub(crate) fn open<T: serde::de::DeserializeOwned>(
+    key: &LessSafeKey,
+    provider: &str,
+    mut bytes: Vec<u8>,
+) -> Result<T> {
+    let bad = || Error::bad("Restore the installation key or configure this provider again.");
+    let nonce = bytes.split_off(bytes.len().checked_sub(12).ok_or_else(bad)?);
+    let data = key
+        .open_in_place(
+            Nonce::try_assume_unique_for_key(&nonce).map_err(|_| bad())?,
             Aad::from(provider.as_bytes()),
             &mut bytes,
         )
-        .map_err(|_| Error::bad("Could not protect credentials."))?;
-        bytes.extend_from_slice(&nonce);
-        Ok(bytes)
-    }
-    fn open(key: &LessSafeKey, provider: &str, mut bytes: Vec<u8>) -> Result<Self> {
-        let bad = || Error::bad("Restore the installation key or configure this provider again.");
-        let nonce = bytes.split_off(bytes.len().checked_sub(12).ok_or_else(bad)?);
-        let data = key
-            .open_in_place(
-                Nonce::try_assume_unique_for_key(&nonce).map_err(|_| bad())?,
-                Aad::from(provider.as_bytes()),
-                &mut bytes,
-            )
-            .map_err(|_| bad())?;
-        serde_json::from_slice(data).map_err(|_| bad())
-    }
+        .map_err(|_| bad())?;
+    serde_json::from_slice(data).map_err(|_| bad())
 }
 
 pub async fn read(app: &App, provider: &str) -> Result<(Option<Credentials>, i64)> {
@@ -114,7 +118,7 @@ pub async fn read(app: &App, provider: &str) -> Result<(Option<Credentials>, i64
     }
     let blob = blob.ok_or(Error::bad("Set up this provider first."))?;
     Ok((
-        Some(Credentials::open(&app.key, provider, blob)?),
+        Some(open::<Credentials>(&app.key, provider, blob)?),
         generation,
     ))
 }
@@ -155,7 +159,7 @@ async fn store(
         _ => return Err(Error::bad("Unknown provider.")),
     }
     creds.secret(provider)?;
-    let sealed = creds.seal(&app.key, provider)?;
+    let sealed = seal(&creds, &app.key, provider)?;
     let mut tx = app.pool.begin().await?;
     users::lock(&mut tx).await?;
     let n=sqlx::query("UPDATE providers SET credentials=$1,enabled=true,generation=generation+1 WHERE name=$2 AND ($3 OR credentials IS NULL)")
@@ -195,11 +199,12 @@ pub async fn manifest(State(app): State<App>, h: HeaderMap) -> Result<Json<Value
     let state = auth::secret();
     sqlx::query("INSERT INTO github_setup(session_hash,state_hash) VALUES($1,$2) ON CONFLICT(session_hash) DO UPDATE SET state_hash=excluded.state_hash,expires=excluded.expires")
         .bind(auth::sid(&app,&h)).bind(auth::hash(&state)).execute(&app.pool).await?;
+    // GitHub requires a webhook URL whenever hook_attributes is present,
+    // even for an inactive hook. Sign-in needs no webhook.
     Ok(Json(json!({"state":state,"manifest":{
         "url":app.origin,"name":app.site.chars().take(34).collect::<String>(),
         "redirect_url":format!("{}/admin/github-return",app.origin),
         "callback_urls":[auth::redirect(&app,"github")],
-        "hook_attributes":{"active":false},
         "public":true,"default_permissions":{"emails":"read"},"default_events":[]
     }})))
 }
@@ -266,10 +271,10 @@ mod tests {
             team_id: String::new(),
             key_id: String::new(),
         };
-        let blob = data.seal(&key, "github").unwrap();
-        assert!(Credentials::open(&key, "facebook", blob.clone()).is_err());
+        let blob = seal(&data, &key, "github").unwrap();
+        assert!(open::<Credentials>(&key, "facebook", blob.clone()).is_err());
         assert_eq!(
-            Credentials::open(&key, "github", blob)
+            open::<Credentials>(&key, "github", blob)
                 .unwrap()
                 .client_secret,
             "fixture"

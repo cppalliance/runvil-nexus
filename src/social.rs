@@ -56,6 +56,7 @@ pub async fn exchange(
     redirect: &str,
     code: &str,
     verifier: &str,
+    recipient: Option<&str>,
 ) -> Result<Profile> {
     let client = auth::http()?;
     let github = provider == "github";
@@ -96,8 +97,15 @@ pub async fn exchange(
     if github
         && let Ok(emails) = get_json(api("https://api.github.com/user/emails")).await
         && let Some(primary) = emails.as_array().and_then(|list| {
-            list.iter()
-                .find(|v| v["primary"] == true && v["verified"] == true)
+            list.iter().find(|v| {
+                v["verified"] == true
+                    && match recipient {
+                        Some(expected) => v["email"]
+                            .as_str()
+                            .is_some_and(|email| email.eq_ignore_ascii_case(expected)),
+                        None => v["primary"] == true,
+                    }
+            })
         })
         && let Some(address) = primary["email"].as_str()
     {

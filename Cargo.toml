@@ -10,6 +10,7 @@ axum = "0.8"
 base64 = "0.22"
 jpeg-decoder = { version = "0.3", default-features = false }
 jsonwebtoken = "9"
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
 openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
