@@ -606,6 +606,64 @@ dialog::backdrop {
 dialog p {
   margin: 12px 0 24px;
 }
+.provider-row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.provider-row small {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.provider-row .end {
+  margin-left: auto;
+  gap: 6px;
+}
+.setup {
+  width: min(510px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 22px;
+}
+.setup form,
+.setup section {
+  display: grid;
+  gap: 14px;
+  margin: 18px 0 4px;
+}
+.setup p {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.setup a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.setup label,
+.setup input {
+  min-width: 0;
+}
+.setup input[readonly] {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.setup .setup-result {
+  margin-top: 14px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.setup details {
+  text-align: left;
+}
+.setup h3 {
+  font-size: 15px;
+}
+.setup .file {
+  cursor: pointer;
+}
+.setup input[type="file"] {
+  max-width: 100%;
+}
 .loading {
   text-align: center;
   margin: 18vh auto;

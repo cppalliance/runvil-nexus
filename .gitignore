@@ -6,4 +6,6 @@
 .env.*
 !.env.example
 .local/
+client_secret*.json
+*.p8
 *.log

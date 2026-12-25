@@ -15,15 +15,14 @@ try {
     }
     if (-not $docker) { throw "Install and start Docker Desktop first." }
     $env:Path = "$(Split-Path -Parent $docker);$oldPath"
-    $build = if ($SkipBuild) { "--no-build" } else { "--build" }
-    & $docker compose up -d --wait $build | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Could not start Nexus. Check Docker Desktop and the local port." }
-
     $config = & $docker compose config --format json | ConvertFrom-Json
     $origin = $config.services.nexus.environment.NEXUS_ORIGIN
     if ($origin -notmatch '^http://(localhost|127\.0\.0\.1):[0-9]+$') {
         throw "This launcher is only for local HTTP instances."
     }
+    $build = if ($SkipBuild) { "--no-build" } else { "--build" }
+    & $docker compose up -d --wait $build | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Could not start Nexus. Check Docker Desktop and the local port." }
     # Docker publishes only on IPv4 loopback. Avoid a localhost IPv6 timeout.
     $probe = $origin.Replace("localhost", "127.0.0.1")
     $ready = $false

@@ -16,6 +16,8 @@ services:
     restart: unless-stopped
   nexus:
     build: .
+    volumes:
+      - secrets:/var/lib/nexus
     depends_on:
       db:
         condition: service_healthy
@@ -32,3 +34,4 @@ services:
     restart: unless-stopped
 volumes:
   data:
+  secrets:

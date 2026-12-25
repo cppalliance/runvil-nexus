@@ -1,4 +1,6 @@
 mod auth;
+mod providers;
+mod social;
 mod users;
 use axum::{
     Json, Router,
@@ -20,6 +22,7 @@ struct App {
     local: bool,
     demo: bool,
     oidc: Option<Arc<auth::Broker>>,
+    key: Arc<ring::aead::LessSafeKey>,
 }
 
 type Result<T> = std::result::Result<T, Error>;
@@ -62,6 +65,7 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
         return Error::bad("Unexpected host.").into_response();
     }
     if req.method() == Method::POST
+        && req.uri().path() != "/auth/callback/apple"
         && (req
             .headers()
             .get(header::ORIGIN)
@@ -79,7 +83,7 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    headers.insert("content-security-policy",HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com https://*.fbcdn.net https://*.fbsbx.com https://*.gravatar.com https://*.auth0.com https://*.live.com"));
+    headers.insert("content-security-policy",HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self' https://github.com; img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com https://*.fbcdn.net https://*.fbsbx.com https://*.gravatar.com https://*.auth0.com https://*.live.com"));
     res
 }
 async fn health(State(app): State<App>) -> Result<&'static str> {
@@ -126,11 +130,19 @@ fn routes(app: App) -> Router {
         .route("/api/v1/me", get(users::me).post(users::profile))
         .route("/api/v1/people", get(users::directory))
         .route("/api/v1/admin", get(users::settings).post(users::policy))
+        .route("/api/v1/admin/providers/{provider}", post(providers::save))
+        .route("/api/v1/admin/github-manifest", post(providers::manifest))
+        .route("/admin/github-return", get(providers::finish_manifest))
         .route("/api/v1/admin/users/{id}", post(users::change))
         .route("/auth/operator", post(auth::redeem))
         .route("/auth/local", post(auth::local))
         .route("/auth/login/{provider}", post(auth::start))
         .route("/auth/callback", get(auth::callback))
+        .route("/auth/callback/{provider}", get(auth::direct_callback))
+        .route(
+            "/auth/callback/apple",
+            get(auth::apple_callback).post(auth::apple_post),
+        )
         .route("/auth/logout", post(auth::logout))
         .layer(DefaultBodyLimit::max(100_000))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
@@ -149,11 +161,7 @@ async fn main() -> anyhow::Result<()> {
     );
     let demo = env::var("NEXUS_LOCAL_TEST").as_deref() == Ok("true");
     anyhow::ensure!(!demo || local, "Local testing requires a loopback origin");
-    let oidc = auth::Broker::load(&origin)?.map(Arc::new);
-    anyhow::ensure!(
-        !demo || oidc.is_none(),
-        "Turn off local testing before connecting a real identity provider"
-    );
+    let oidc = auth::Broker::load(&origin, demo)?.map(Arc::new);
     let pool = PgPoolOptions::new()
         .max_connections(12)
         .acquire_timeout(Duration::from_secs(8))
@@ -173,6 +181,7 @@ async fn main() -> anyhow::Result<()> {
         "Test and real accounts require separate databases. Start a fresh Compose project when changing modes."
     );
     let app = App {
+        key: Arc::new(providers::load_key()?),
         pool,
         site: env::var("NEXUS_SITE").unwrap_or_else(|_| "Runvil Nexus".into()),
         origin,

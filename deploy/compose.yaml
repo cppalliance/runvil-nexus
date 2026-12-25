@@ -1,0 +1,66 @@
+name: nexus-live
+x-logging: &logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      POSTGRES_DB: nexus
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random database password}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [private]
+  nexus:
+    image: ${NEXUS_IMAGE:?Set a locally loaded image tag}
+    pull_policy: never
+    restart: unless-stopped
+    logging: *logs
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://nexus:${POSTGRES_PASSWORD:?}@db/nexus
+      NEXUS_ORIGIN: https://${NEXUS_DOMAIN:?Set the public domain}
+      NEXUS_LOCAL_TEST: "false"
+      NEXUS_STATE_DIR: /var/lib/nexus
+    volumes:
+      - secrets:/var/lib/nexus
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [private, edge]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logs
+    depends_on: [nexus]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NEXUS_DOMAIN: ${NEXUS_DOMAIN:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+      - config:/config
+    networks: [edge]
+networks:
+  private:
+    internal: true
+  edge:
+volumes:
+  data:
+  secrets:
+  tls:
+  config:

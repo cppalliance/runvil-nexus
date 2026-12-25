@@ -1,0 +1,278 @@
+//! Installation-owned credentials. The encryption key lives outside PostgreSQL.
+use crate::{App, Error, Result, auth, users};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::HeaderMap,
+    response::Redirect,
+};
+use rand::{RngCore, rngs::OsRng};
+use ring::aead::{self, Aad, LessSafeKey, Nonce};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    io::Write,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub fn load_key() -> anyhow::Result<LessSafeKey> {
+    let dir = PathBuf::from(env::var("NEXUS_STATE_DIR").unwrap_or_else(|_| ".local".into()));
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("providers.key");
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(&path) {
+        Ok(mut f) => {
+            let mut key = [0; 32];
+            OsRng.fill_bytes(&mut key);
+            f.write_all(&key)?;
+            f.sync_all()?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    let key = aead::UnboundKey::new(&aead::AES_256_GCM, &fs::read(path)?)
+        .map_err(|_| anyhow::anyhow!("Invalid providers.key"))?;
+    Ok(LessSafeKey::new(key))
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Credentials {
+    pub client_id: String,
+    pub client_secret: String,
+    #[serde(default)]
+    pub team_id: String,
+    #[serde(default)]
+    pub key_id: String,
+}
+
+impl Credentials {
+    pub fn secret(&self, provider: &str) -> Result<String> {
+        if provider != "apple" {
+            return Ok(self.client_secret.clone());
+        }
+        let bad = || Error::bad("Check the Apple team ID, key ID and Sign in with Apple .p8 file.");
+        if [&self.team_id, &self.key_id]
+            .iter()
+            .any(|s| s.len() != 10 || !s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
+            return Err(bad());
+        }
+        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256);
+        header.kid = Some(self.key_id.clone());
+        let iat = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| bad())?
+            .as_secs();
+        let key = jsonwebtoken::EncodingKey::from_ec_pem(self.client_secret.as_bytes())
+            .map_err(|_| bad())?;
+        jsonwebtoken::encode(&header,&json!({"iss":self.team_id,"iat":iat,"exp":iat+300,"aud":"https://appleid.apple.com","sub":self.client_id}),&key).map_err(|_|bad())
+    }
+    fn seal(&self, key: &LessSafeKey, provider: &str) -> Result<Vec<u8>> {
+        let mut bytes = serde_json::to_vec(self).map_err(|_| Error::bad("Invalid credentials."))?;
+        let mut nonce = [0; 12];
+        OsRng.fill_bytes(&mut nonce);
+        key.seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(provider.as_bytes()),
+            &mut bytes,
+        )
+        .map_err(|_| Error::bad("Could not protect credentials."))?;
+        bytes.extend_from_slice(&nonce);
+        Ok(bytes)
+    }
+    fn open(key: &LessSafeKey, provider: &str, mut bytes: Vec<u8>) -> Result<Self> {
+        let bad = || Error::bad("Restore the installation key or configure this provider again.");
+        let nonce = bytes.split_off(bytes.len().checked_sub(12).ok_or_else(bad)?);
+        let data = key
+            .open_in_place(
+                Nonce::try_assume_unique_for_key(&nonce).map_err(|_| bad())?,
+                Aad::from(provider.as_bytes()),
+                &mut bytes,
+            )
+            .map_err(|_| bad())?;
+        serde_json::from_slice(data).map_err(|_| bad())
+    }
+}
+
+pub async fn read(app: &App, provider: &str) -> Result<(Option<Credentials>, i64)> {
+    let (blob, generation): (Option<Vec<u8>>, i64) =
+        sqlx::query_as("SELECT credentials,generation FROM providers WHERE name=$1 AND enabled")
+            .bind(provider)
+            .fetch_optional(&app.pool)
+            .await?
+            .ok_or(Error::denied("Sign-in unavailable."))?;
+    if app.oidc.is_some() {
+        return Ok((None, generation));
+    }
+    let blob = blob.ok_or(Error::bad("Set up this provider first."))?;
+    Ok((
+        Some(Credentials::open(&app.key, provider, blob)?),
+        generation,
+    ))
+}
+
+async fn store(
+    app: &App,
+    h: &HeaderMap,
+    provider: &str,
+    creds: Credentials,
+    replace: bool,
+) -> Result<()> {
+    let actor = auth::admin(app, h).await?;
+    if app.oidc.is_some() {
+        return Err(Error::bad("This installation uses an external broker."));
+    }
+    let id = &creds.client_id;
+    if id.is_empty()
+        || id.len() > 256
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+        || creds.client_secret.trim().is_empty()
+        || creds.client_secret.len() > 16384
+    {
+        return Err(Error::bad("Enter a client ID and its secret."));
+    }
+    match provider {
+        "google-oauth2" if !id.ends_with(".apps.googleusercontent.com") => {
+            return Err(Error::bad("Use a Google Web application client ID."));
+        }
+        "apple" if app.local => {
+            return Err(Error::bad("Apple requires a public HTTPS return URL."));
+        }
+        "facebook" if !id.bytes().all(|b| b.is_ascii_digit()) => {
+            return Err(Error::bad("The Meta App ID must be numeric."));
+        }
+        "github" | "google-oauth2" | "apple" | "windowslive" | "facebook" => (),
+        _ => return Err(Error::bad("Unknown provider.")),
+    }
+    creds.secret(provider)?;
+    let sealed = creds.seal(&app.key, provider)?;
+    let mut tx = app.pool.begin().await?;
+    users::lock(&mut tx).await?;
+    let n=sqlx::query("UPDATE providers SET credentials=$1,enabled=true,generation=generation+1 WHERE name=$2 AND ($3 OR credentials IS NULL)")
+        .bind(sealed).bind(provider).bind(replace).execute(&mut *tx).await?.rows_affected();
+    if n != 1 {
+        return Err(Error::bad(
+            "Already configured. Refresh to replace the credentials.",
+        ));
+    }
+    users::audit(&mut tx, Some(actor), "Configured sign-in", provider).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct Setup {
+    #[serde(flatten)]
+    credentials: Credentials,
+    #[serde(default)]
+    replace: bool,
+}
+
+pub async fn save(
+    State(app): State<App>,
+    Path(provider): Path<String>,
+    h: HeaderMap,
+    Json(input): Json<Setup>,
+) -> Result<()> {
+    store(&app, &h, &provider, input.credentials, input.replace).await
+}
+
+pub async fn manifest(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    auth::admin(&app, &h).await?;
+    if app.oidc.is_some() {
+        return Err(Error::bad("This installation uses an external broker."));
+    }
+    let state = auth::secret();
+    sqlx::query("INSERT INTO github_setup(session_hash,state_hash) VALUES($1,$2) ON CONFLICT(session_hash) DO UPDATE SET state_hash=excluded.state_hash,expires=excluded.expires")
+        .bind(auth::sid(&app,&h)).bind(auth::hash(&state)).execute(&app.pool).await?;
+    Ok(Json(json!({"state":state,"manifest":{
+        "url":app.origin,"name":app.site.chars().take(34).collect::<String>(),
+        "redirect_url":format!("{}/admin/github-return",app.origin),
+        "callback_urls":[auth::redirect(&app,"github")],
+        "hook_attributes":{"active":false},
+        "public":true,"default_permissions":{"emails":"read"},"default_events":[]
+    }})))
+}
+
+pub async fn finish_manifest(
+    State(app): State<App>,
+    h: HeaderMap,
+    Query(q): Query<auth::Callback>,
+) -> Redirect {
+    let result = convert_manifest(&app, &h, q).await;
+    Redirect::to(if result.is_ok() {
+        "/admin?created=github"
+    } else {
+        "/admin?error=manifest"
+    })
+}
+async fn convert_manifest(app: &App, h: &HeaderMap, q: auth::Callback) -> Result<()> {
+    auth::admin(app, h).await?;
+    let fail = || Error::bad("GitHub setup failed.");
+    let code = q.code.ok_or_else(fail)?;
+    if code.is_empty()
+        || code.len() > 256
+        || !code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    {
+        return Err(fail());
+    }
+    let n = sqlx::query(
+        "DELETE FROM github_setup WHERE session_hash=$1 AND state_hash=$2 AND expires>now()",
+    )
+    .bind(auth::sid(app, h))
+    .bind(auth::hash(&q.state.ok_or_else(fail)?))
+    .execute(&app.pool)
+    .await?
+    .rows_affected();
+    if n != 1 {
+        return Err(fail());
+    }
+    let creds = auth::http()?
+        .post(format!(
+            "https://api.github.com/app-manifests/{code}/conversions"
+        ))
+        .send()
+        .await
+        .map_err(|_| fail())?
+        .error_for_status()
+        .map_err(|_| fail())?
+        .json::<Credentials>()
+        .await
+        .map_err(|_| fail())?;
+    store(app, h, "github", creds, false).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn credentials_are_bound_to_provider() {
+        let key = LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &[7; 32]).unwrap());
+        let data = Credentials {
+            client_id: "test".into(),
+            client_secret: "fixture".into(),
+            team_id: String::new(),
+            key_id: String::new(),
+        };
+        let blob = data.seal(&key, "github").unwrap();
+        assert!(Credentials::open(&key, "facebook", blob.clone()).is_err());
+        assert_eq!(
+            Credentials::open(&key, "github", blob)
+                .unwrap()
+                .client_secret,
+            "fixture"
+        );
+    }
+}

@@ -1,0 +1,18 @@
+{
+    default_sni {$NEXUS_DOMAIN}
+}
+
+https://{$NEXUS_DOMAIN} {
+    tls {
+        issuer acme https://acme-v02.api.letsencrypt.org/directory {
+            profile shortlived
+        }
+    }
+    encode zstd gzip
+    respond /auth/local 404
+    reverse_proxy nexus:8080
+}
+
+http://{$NEXUS_DOMAIN} {
+    redir https://{$NEXUS_DOMAIN}{uri} permanent
+}

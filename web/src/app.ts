@@ -7,6 +7,7 @@ type Person = {
   email: string | null;
   verified: boolean;
   avatar: string | null;
+  picture?: string | null;
   admin: boolean;
   providers: string[];
   status: "active" | "pending" | "disabled";
@@ -21,15 +22,19 @@ type Session = {
   demo: boolean;
   claimed: boolean;
   configured: boolean;
+  available: string[];
   providers: string[];
 };
 type Settings = {
+  registered: string[];
+  broker: boolean;
   domains: string[];
   events: { actor: string; action: string; detail: string; date: string }[];
   origin: string;
   version: string;
 };
 
+import { setup } from "./setup";
 import { icon, logos } from "./icons";
 
 const names: Record<string, string> = {
@@ -129,9 +134,9 @@ function brand() {
     </div></header>`;
 }
 function providers(p?: Person) {
-  if (!session.configured) return "";
+  if (!session.configured || (session.demo && p && !p.admin)) return "";
   return choices
-    .filter((k) => session.providers.includes(k))
+    .filter((k) => session.available.includes(k))
     .map((k) => {
       const connected = p?.providers.includes(k);
       return `<button class="provider" data-connection="${k}" ${connected ? "disabled" : ""}>${logos[k]}<span>${connected ? "Connected to" : p ? "Connect" : "Continue with"} ${label(k)}</span></button>`;
@@ -155,7 +160,7 @@ function signIn() {
       <button class="secondary" id="refresh">${icon("refresh")} Check again</button>`;
   } else {
     body = `<h1>Sign in to Runvil Nexus</h1><p>${esc(session.site)} · ${esc(location.hostname)}</p>
-      ${external ? `<div class="stack">${external}</div><p class="caption">Your first sign-in requests access. Return with the same provider.</p>` : ""}
+      ${external ? `<div class="stack">${external}</div><p class="caption">${session.demo ? "For linked administrator accounts only." : "Your first sign-in requests access. Return with the same provider."}</p>` : ""}
       ${
         session.demo
           ? `<form id="local" class="stack left">
@@ -180,7 +185,7 @@ function account(p: Person) {
       <form id="profile">
         <div class="portrait" id="portrait">${avatar(p)}</div>
         <div class="flex wrap"><label class="file secondary">Choose photo<input type="file" id="image" accept="image/jpeg,image/png,image/webp"></label>
-        <button type="button" id="reset-photo">Use default</button></div>
+        <button type="button" id="reset-photo">${p.picture ? "Use provider photo" : "Use initials"}</button></div>
         <small>Square crop · JPEG, PNG or WebP · Up to 5 MB</small>
         <label>Display name<input required name="name" maxlength="80" value="${esc(p.name)}"></label>
         <button class="primary">Save profile</button>
@@ -189,7 +194,8 @@ function account(p: Person) {
       <dl><dt>Role</dt><dd>${p.admin ? "Administrator" : "Member"}</dd>
       <dt>Account</dt><dd>${esc(p.email ?? (p.admin ? "Server operator" : "No email supplied"))}</dd>
       <dt>Connected</dt><dd>${p.providers.map(label).join(", ")}</dd></dl>
-      ${session.configured ? `<p>Connect another provider within ten minutes of signing in. Existing accounts stay separate.</p><div class="stack">${providers(p)}</div>` : ""}
+      ${providers(p) ? `<p>Connect within ten minutes of signing in. A provider photo appears automatically unless you uploaded a photo.</p><div class="stack">${providers(p)}</div>` : ""}
+      ${p.admin ? '<button class="secondary" data-nav="admin">Set up sign-in providers</button>' : ""}
       ${session.local && p.admin ? `<div class="hint">To return after signing out, generate a fresh link.${command}</div>` : ""}
     </section></div>`;
 }
@@ -251,8 +257,21 @@ function adminPage() {
     ${settings.domains.map((d) => `<div class="setting"><span class="mono">${esc(d)}</span><button class="danger" data-remove="${esc(d)}">Remove</button></div>`).join("") || "<small>No domains added. Review each request manually.</small>"}
     </section>
     <section class="panel block"><h2>Installation</h2><dl><dt>Address</dt><dd>${esc(settings.origin)}</dd><dt>Version</dt><dd>${esc(settings.version)}</dd><dt>Database</dt><dd class="ok">Connected</dd><dt>Registration</dt><dd>${session.demo ? "Local testing" : session.configured ? "External sign-in" : "Offline"}</dd></dl></section>
-    </div><section class="panel block"><h2>Sign-in providers</h2><p>${session.demo ? "Test settings only. Real sign-in uses a separate installation." : session.configured ? "Enable only connections configured at the identity service." : "External sign-in is offline."} Switching off a provider stops new sign-ins through it. Existing sessions continue.</p>
-      ${choices.map((k) => `<div class="setting"><span class="flex">${logos[k]} ${label(k)}</span><button role="switch" aria-label="${label(k)}" aria-checked="${session.providers.includes(k)}" data-provider="${k}" class="switch">${session.providers.includes(k) ? "On" : "Off"}</button></div>`).join("")}
+    </div><section class="panel block"><h2>Sign-in providers</h2><p>${settings.broker ? "These connections are managed by the configured broker." : session.demo ? "Each provider connects directly to this Nexus. In local test mode, only the administrator can link a real login." : "Register each service for this Nexus. Save the credentials here, then connect your own account."}</p>
+      ${choices
+        .map((k) => {
+          const available = settings.registered.includes(k) || settings.broker;
+          const enabled = available && session.providers.includes(k);
+          const blocked = session.local && k === "apple" && !settings.broker;
+          const linked = session.user!.providers.includes(k);
+          return `<div class="setting provider-row">
+          <span class="flex">${logos[k]}<span>${label(k)}<small>${blocked ? "Requires HTTPS domain" : !available ? "Not set up" : !enabled ? "Disabled" : linked ? "Connected to your account" : settings.broker ? "Managed externally" : "Credentials saved"}</small></span></span>
+          <div class="flex wrap end">
+          ${enabled && !linked ? `<button class="primary" data-connection="${k}">Connect</button>` : ""}
+          ${!settings.broker ? `<button class="secondary" aria-label="${available ? "Edit" : "Set up"} ${label(k)}" data-setup="${k}">${available ? "Edit" : "Set up"}</button>` : ""}
+          ${available ? `<button role="switch" aria-label="${label(k)} sign-in" aria-checked="${enabled}" data-provider="${k}" class="switch">${enabled ? "On" : "Off"}</button>` : ""}</div></div>`;
+        })
+        .join("")}
     </section></div>
     <section class="panel block history"><div class="flex between"><h2>Recent activity</h2><button id="refresh">${icon("refresh")} Refresh</button></div>
      ${settings.events.map((a) => `<div class="event"><time>${esc(new Date(a.date).toLocaleString())}</time><b>${esc(a.actor)}</b><span>${esc(a.action)} · ${esc(a.detail)}</span></div>`).join("")}
@@ -344,6 +363,10 @@ async function save(path: string, data: unknown, message: string) {
   await reload();
   notify(message);
 }
+async function launch(provider: string, link: boolean) {
+  const r = await api<{ url: string }>("/auth/login/" + provider, { link });
+  location.assign(r.url);
+}
 async function act(b: HTMLButtonElement) {
   const d = b.dataset;
   if (b.id === "theme") {
@@ -370,6 +393,29 @@ async function act(b: HTMLButtonElement) {
     history.pushState({}, "", "/" + d.nav);
     page = d.nav;
     await reload();
+  } else if (d.setup) {
+    const k = d.setup;
+    setup({
+      provider: k,
+      name: names[k],
+      logo: logos[k],
+      site: session.site,
+      origin: settings.origin,
+      local: session.local,
+      replace: settings.registered.includes(k),
+      connected: session.user!.providers.includes(k),
+      save: async (data) => {
+        await api("/api/v1/admin/providers/" + k, data);
+      },
+      manifest: () => api("/api/v1/admin/github-manifest", {}),
+      finish: async (connect) => {
+        await run(async () => {
+          await reload();
+          notify(names[k] + " credentials saved.");
+          if (connect) await launch(k, true);
+        });
+      },
+    });
   } else if (d.connection) {
     const link = !!session.user;
     if (
@@ -381,10 +427,7 @@ async function act(b: HTMLButtonElement) {
       ))
     )
       return;
-    const r = await api<{ url: string }>("/auth/login/" + d.connection, {
-      link,
-    });
-    location.assign(r.url);
+    await launch(d.connection, link);
   } else if (d.filter) {
     filter = d.filter;
     document
@@ -448,7 +491,10 @@ async function act(b: HTMLButtonElement) {
     }
   } else if (b.id === "reset-photo") {
     avatarData = "";
-    el("#portrait").innerHTML = avatar({ ...session.user!, avatar: null });
+    el("#portrait").innerHTML = avatar({
+      ...session.user!,
+      avatar: session.user!.picture ?? null,
+    });
     el<HTMLInputElement>("#image").value = "";
   }
 }
@@ -536,7 +582,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
 window.setInterval(async () => {
-  if (document.hidden || dialog.open || !session?.user) return;
+    if (document.hidden || document.querySelector("dialog[open]") || !session?.user) return;
   try {
     const next = await api<Session>("/api/v1/me");
     if (
@@ -549,11 +595,17 @@ window.setInterval(async () => {
   }
 }, 15000);
 void run(reload);
+if (initial.searchParams.get("created") === "github")
+  notify("GitHub credentials saved. Choose Connect to link your account.");
 if (failure)
   notify(
-    failure === "disabled"
-      ? "This account was decommissioned."
-      : failure === "linked"
-        ? "This login is already in use. Accounts were left unchanged."
-        : "Sign-in was canceled or could not be verified.",
+    failure === "manifest"
+      ? "GitHub setup failed or expired. Try again from Admin."
+      : failure === "unlinked"
+        ? "This login is not linked to the administrator. Sign in with a console link first."
+        : failure === "disabled"
+          ? "This account was decommissioned."
+          : failure === "linked"
+            ? "This login is already in use. Accounts were left unchanged."
+            : "Sign-in was canceled or could not be verified.",
   );

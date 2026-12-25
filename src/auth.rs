@@ -17,14 +17,14 @@ use rand::{RngCore, rngs::OsRng};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{env, time::Duration};
+use std::{env, sync::Arc, time::Duration};
 
-fn secret() -> String {
+pub fn secret() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
-fn hash(value: &str) -> Vec<u8> {
+pub fn hash(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 fn cookie_name(app: &App, name: &str) -> String {
@@ -94,7 +94,13 @@ async fn session(
     p: Profile,
     link: Option<Vec<u8>>,
 ) -> Result<Response> {
-    let user = users::admit(&mut tx, &p, link.as_deref()).await?;
+    let user = users::admit(
+        &mut tx,
+        &p,
+        link.as_deref(),
+        app.demo && !matches!(p.issuer.as_str(), "operator" | "local-test"),
+    )
+    .await?;
     let value = secret();
     sqlx::query("DELETE FROM sessions WHERE digest=$1 OR expires<=now()")
         .bind(sid(app, h))
@@ -111,7 +117,7 @@ async fn session(
             (header::SET_COOKIE, cookie(app, "session", &value, 43200)),
             (header::SET_COOKIE, cookie(app, "attempt", "", 0)),
         ]),
-        Redirect::to("/"),
+        Redirect::to(if link.is_some() { "/account" } else { "/" }),
     )
         .into_response())
 }
@@ -198,6 +204,27 @@ pub async fn local(
     session(&app, &h, tx, profile, None).await
 }
 
+pub const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+pub const GOOGLE_PROVIDER: &str = "google-oauth2";
+
+pub fn redirect(app: &App, provider: &str) -> String {
+    if app.oidc.is_some() || provider == GOOGLE_PROVIDER {
+        format!("{}/auth/callback", app.origin)
+    } else {
+        format!("{}/auth/callback/{provider}", app.origin)
+    }
+}
+
+pub fn http() -> Result<reqwest::Client> {
+    reqwest::ClientBuilder::new()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Runvil-Nexus")
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|_| Error::bad("Unable to initialize HTTPS."))
+}
+
 pub struct Broker {
     issuer: IssuerUrl,
     client: ClientId,
@@ -206,14 +233,19 @@ pub struct Broker {
     http: reqwest::Client,
 }
 impl Broker {
-    pub fn load(origin: &str) -> anyhow::Result<Option<Self>> {
+    pub fn load(origin: &str, demo: bool) -> anyhow::Result<Option<Self>> {
         let get = |key: &str| env::var(key).unwrap_or_default();
         let (issuer, client, key) = (
             get("OIDC_ISSUER"),
             get("OIDC_CLIENT_ID"),
             get("OIDC_CLIENT_SECRET"),
         );
-        if issuer.is_empty() && client.is_empty() && key.is_empty() {
+        let unset = issuer.is_empty() && client.is_empty() && key.is_empty();
+        anyhow::ensure!(
+            !demo || unset,
+            "Turn off local testing before configuring a registration broker"
+        );
+        if unset {
             return Ok(None);
         }
         anyhow::ensure!(
@@ -221,18 +253,14 @@ impl Broker {
                 && issuer.ends_with('/')
                 && !client.is_empty()
                 && !key.is_empty(),
-            "Set the HTTPS issuer (including trailing slash), client ID and secret together"
+            "Set the HTTPS broker issuer, client and secret together"
         );
         Ok(Some(Self {
             issuer: IssuerUrl::new(issuer)?,
             client: ClientId::new(client),
             secret: ClientSecret::new(key),
             redirect: RedirectUrl::new(format!("{origin}/auth/callback"))?,
-            http: reqwest::ClientBuilder::new()
-                .https_only(true)
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(12))
-                .build()?,
+            http: http().map_err(|_| anyhow::anyhow!("TLS initialization failed"))?,
         }))
     }
     async fn metadata(&self) -> Result<CoreProviderMetadata> {
@@ -242,15 +270,32 @@ impl Broker {
     }
 }
 
-async fn enabled(app: &App, provider: &str) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM providers WHERE name=$1 AND enabled)")
-            .bind(provider)
-            .fetch_one(&app.pool)
-            .await?,
-    )
+fn resolve(
+    app: &App,
+    provider: &str,
+    creds: Option<crate::providers::Credentials>,
+) -> Result<Arc<Broker>> {
+    if let Some(broker) = &app.oidc {
+        return Ok(broker.clone());
+    }
+    let bad = || Error::bad("Invalid provider configuration.");
+    let creds = creds.ok_or_else(bad)?;
+    let issuer = match provider {
+        GOOGLE_PROVIDER => GOOGLE_ISSUER,
+        "windowslive" => {
+            "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0"
+        }
+        "apple" => "https://appleid.apple.com",
+        _ => return Err(bad()),
+    };
+    Ok(Arc::new(Broker {
+        issuer: IssuerUrl::new(issuer.to_string()).map_err(|_| bad())?,
+        secret: ClientSecret::new(creds.secret(provider)?),
+        client: ClientId::new(creds.client_id),
+        redirect: RedirectUrl::new(redirect(app, provider)).map_err(|_| bad())?,
+        http: http()?,
+    }))
 }
-
 #[derive(Deserialize)]
 pub struct Intent {
     link: bool,
@@ -261,15 +306,17 @@ pub async fn start(
     h: HeaderMap,
     Json(intent): Json<Intent>,
 ) -> Result<Response> {
-    let broker = app
-        .oidc
-        .as_ref()
-        .ok_or(Error::bad("External sign-in is not configured."))?;
-    if !users::claimed(&app.pool).await? || !enabled(&app, &provider).await? {
+    if !users::claimed(&app.pool).await? {
         return Err(Error::denied("Sign-in unavailable."));
     }
+    let (creds, generation) = crate::providers::read(&app, &provider).await?;
+    let direct = app.oidc.is_none();
     let linked = if intent.link {
-        active(&app, &h).await?;
+        if app.demo {
+            admin(&app, &h).await?;
+        } else {
+            active(&app, &h).await?;
+        }
         let digest = sid(&app, &h);
         let recent:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE digest=$1 AND created>now()-interval '10 minutes')").bind(&digest).fetch_one(&app.pool).await?;
         if !recent {
@@ -279,33 +326,64 @@ pub async fn start(
     } else {
         None
     };
-    let client = CoreClient::from_provider_metadata(
-        broker.metadata().await?,
-        broker.client.clone(),
-        Some(broker.secret.clone()),
-    )
-    .set_redirect_uri(broker.redirect.clone());
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-    let mut request = client
-        .authorize_url(
-            CoreAuthenticationFlow::AuthorizationCode,
-            CsrfToken::new_random,
-            Nonce::new_random,
+    let (url, state, nonce) = if let Some(config) = creds
+        .as_ref()
+        .filter(|_| matches!(provider.as_str(), "github" | "facebook"))
+    {
+        let state = secret();
+        let url = crate::social::authorize(
+            &provider,
+            &config.client_id,
+            &redirect(&app, &provider),
+            &state,
+            challenge.as_str(),
+        );
+        (url, state, secret())
+    } else {
+        let broker = resolve(&app, &provider, creds)?;
+        let client = CoreClient::from_provider_metadata(
+            broker.metadata().await?,
+            broker.client.clone(),
+            Some(broker.secret.clone()),
         )
-        .set_pkce_challenge(challenge)
-        .add_scope(Scope::new("profile".into()))
-        .add_scope(Scope::new("email".into()))
-        .add_extra_param("connection", provider.clone());
-    if intent.link {
-        request = request.add_extra_param("prompt", "login");
-    }
-    let (url, state, nonce) = request.url();
+        .set_redirect_uri(broker.redirect.clone());
+
+        let mut request = client
+            .authorize_url(
+                CoreAuthenticationFlow::AuthorizationCode,
+                CsrfToken::new_random,
+                Nonce::new_random,
+            )
+            .add_scope(Scope::new("email".into()));
+        if direct && provider == "apple" {
+            request = request.add_extra_param("response_mode", "form_post");
+        } else {
+            request = request
+                .set_pkce_challenge(challenge)
+                .add_scope(Scope::new("profile".into()));
+            if direct {
+                request = request.add_extra_param("prompt", "select_account");
+            } else {
+                request = request.add_extra_param("connection", provider.clone());
+                if intent.link {
+                    request = request.add_extra_param("prompt", "login");
+                }
+            }
+        }
+        let (url, state, nonce) = request.url();
+        (
+            url.to_string(),
+            state.secret().clone(),
+            nonce.secret().clone(),
+        )
+    };
     let browser = secret();
     sqlx::query("DELETE FROM attempts WHERE expires<=now()")
         .execute(&app.pool)
         .await?;
-    sqlx::query("INSERT INTO attempts(state_hash,browser_hash,provider,nonce,verifier,link_session) VALUES ($1,$2,$3,$4,$5,$6)")
-        .bind(hash(state.secret())).bind(hash(&browser)).bind(provider).bind(nonce.secret()).bind(verifier.secret()).bind(linked).execute(&app.pool).await?;
+    sqlx::query("INSERT INTO attempts(state_hash,browser_hash,provider,nonce,verifier,link_session,generation) VALUES ($1,$2,$3,$4,$5,$6,$7)")
+        .bind(hash(&state)).bind(hash(&browser)).bind(provider).bind(nonce).bind(verifier.secret()).bind(linked).bind(generation).execute(&app.pool).await?;
     Ok((
         [(header::SET_COOKIE, cookie(&app, "attempt", &browser, 600))],
         Json(json!({"url":url.to_string()})),
@@ -315,14 +393,49 @@ pub async fn start(
 
 #[derive(Deserialize)]
 pub struct Callback {
-    code: Option<String>,
-    state: Option<String>,
+    pub code: Option<String>,
+    pub state: Option<String>,
 }
 pub async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<Callback>) -> Response {
-    match exchange(&app, &h, q).await {
+    complete(app, h, q, None).await
+}
+
+pub async fn direct_callback(
+    State(app): State<App>,
+    Path(provider): Path<String>,
+    h: HeaderMap,
+    Query(q): Query<Callback>,
+) -> Response {
+    complete(app, h, q, Some(provider)).await
+}
+
+// Apple's cross-site form_post cannot carry our SameSite=Lax session.
+// Return to a top-level GET. Only the subsequent, browser-bound exchange can sign in.
+pub async fn apple_post(axum::Form(q): axum::Form<Callback>) -> Redirect {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    if let Some(state) = q.state {
+        query.append_pair("state", &state);
+    }
+    if let Some(code) = q.code {
+        query.append_pair("code", &code);
+    }
+    Redirect::to(&format!("/auth/callback/apple?{}", query.finish()))
+}
+pub async fn apple_callback(
+    State(app): State<App>,
+    h: HeaderMap,
+    Query(q): Query<Callback>,
+) -> Response {
+    complete(app, h, q, Some("apple".into())).await
+}
+
+async fn complete(app: App, h: HeaderMap, q: Callback, path: Option<String>) -> Response {
+    match exchange(&app, &h, q, path).await {
         Ok(r) => r,
         Err(e) => {
-            let msg = if e.1 == "This account has been decommissioned." {
+            let msg = if e.1 == "Account not linked." {
+                "unlinked"
+            } else if e.1 == "This account has been decommissioned." {
                 "disabled"
             } else if e.1.starts_with("That ") {
                 "linked"
@@ -334,71 +447,132 @@ pub async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<Call
     }
 }
 
-async fn exchange(app: &App, h: &HeaderMap, q: Callback) -> Result<Response> {
+async fn exchange(app: &App, h: &HeaderMap, q: Callback, path: Option<String>) -> Result<Response> {
     let fail = || Error::denied("Login failed.");
-    let broker = app.oidc.as_ref().ok_or_else(fail)?;
-    let (provider,nonce,verifier,link):(String,String,String,Option<Vec<u8>>)=sqlx::query_as(
-        "DELETE FROM attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires>now() RETURNING provider,nonce,verifier,link_session")
+
+    let (provider,nonce,verifier,link,version):(String,String,String,Option<Vec<u8>>,i64)=sqlx::query_as(
+        "DELETE FROM attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires>now() RETURNING provider,nonce,verifier,link_session,generation")
         .bind(hash(&q.state.ok_or_else(fail)?)).bind(digest(app,h,"attempt")).fetch_optional(&app.pool).await?.ok_or_else(fail)?;
     let code = q.code.ok_or_else(fail)?;
     if link.as_ref().is_some_and(|l| *l != sid(app, h)) {
         return Err(fail());
     }
-    let client = CoreClient::from_provider_metadata(
-        broker.metadata().await?,
-        broker.client.clone(),
-        Some(broker.secret.clone()),
-    )
-    .set_redirect_uri(broker.redirect.clone())
-    .set_auth_type(AuthType::RequestBody);
-    let token = client
-        .exchange_code(AuthorizationCode::new(code))
-        .map_err(|_| fail())?
-        .set_pkce_verifier(PkceCodeVerifier::new(verifier))
-        .request_async(&broker.http)
-        .await
-        .map_err(|_| fail())?;
-    let jwt = token.id_token().ok_or_else(fail)?;
-    let claims = jwt
-        .claims(&client.id_token_verifier(), &Nonce::new(nonce))
-        .map_err(|_| fail())?;
-    let subject = claims.subject().as_str().to_owned();
-    // Auth0 subjects carry the actual strategy. Never trust a button's name alone.
-    if !subject.starts_with(&format!("{provider}|")) {
+
+    let expected = if app.oidc.is_some() || provider == GOOGLE_PROVIDER {
+        None
+    } else {
+        Some(provider.as_str())
+    };
+    if path.as_deref() != expected {
         return Err(fail());
     }
-    let email = claims.email().map(|e| e.as_str().to_owned());
-    let name = claims
-        .name()
-        .and_then(|n| n.get(None))
-        .map(|n| n.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("Nexus member")
-        .chars()
-        .take(80)
-        .collect();
-    let picture = claims
-        .picture()
-        .and_then(|v| v.get(None))
-        .map(|v| v.as_str().to_owned())
-        .filter(|v| v.starts_with("https://") && v.len() < 2048);
-    let p = Profile {
-        issuer: broker.issuer.as_str().to_owned(),
-        subject,
-        provider,
-        name,
-        email,
-        verified: claims.email_verified() == Some(true),
-        picture,
+    let (creds, generation) = crate::providers::read(app, &provider).await?;
+    if generation != version {
+        return Err(fail());
+    }
+    let direct = app.oidc.is_none();
+    let p = if let Some(config) = creds
+        .as_ref()
+        .filter(|_| matches!(provider.as_str(), "github" | "facebook"))
+    {
+        crate::social::exchange(
+            &provider,
+            config,
+            &redirect(app, &provider),
+            &code,
+            &verifier,
+        )
+        .await?
+    } else {
+        let broker = resolve(app, &provider, creds)?;
+        let client = CoreClient::from_provider_metadata(
+            broker.metadata().await?,
+            broker.client.clone(),
+            Some(broker.secret.clone()),
+        )
+        .set_redirect_uri(broker.redirect.clone())
+        .set_auth_type(AuthType::RequestBody);
+        let exchange = client
+            .exchange_code(AuthorizationCode::new(code))
+            .map_err(|_| fail())?;
+        let exchange = if direct && provider == "apple" {
+            exchange
+        } else {
+            exchange.set_pkce_verifier(PkceCodeVerifier::new(verifier))
+        };
+        let token = exchange
+            .request_async(&broker.http)
+            .await
+            .map_err(|_| fail())?;
+        let jwt = token.id_token().ok_or_else(fail)?;
+        let claims = jwt
+            .claims(&client.id_token_verifier(), &Nonce::new(nonce))
+            .map_err(|_| fail())?;
+        let subject = claims.subject().as_str().to_owned();
+        if subject.is_empty() || (!direct && !subject.starts_with(&format!("{provider}|"))) {
+            return Err(fail());
+        }
+        let email = claims.email().map(|e| e.as_str().to_owned());
+        let name = claims
+            .name()
+            .and_then(|n| n.get(None))
+            .map(|n| n.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("Nexus member")
+            .chars()
+            .take(80)
+            .collect();
+        let mut picture = claims
+            .picture()
+            .and_then(|v| v.get(None))
+            .map(|v| v.as_str().to_owned())
+            .filter(|v| v.starts_with("https://") && v.len() < 2048);
+        if direct && provider == GOOGLE_PROVIDER {
+            if picture.is_none() {
+                let info: std::result::Result<core::CoreUserInfoClaims, _> = client
+                    .user_info(token.access_token().clone(), Some(claims.subject().clone()))
+                    .map_err(|_| fail())?
+                    .request_async(&broker.http)
+                    .await;
+                picture = info.ok().and_then(|profile| {
+                    profile.picture()?.get(None).map(|p| p.as_str().to_owned())
+                });
+            }
+            picture = picture.filter(|s| google_photo(s));
+        }
+        Profile {
+            issuer: broker.issuer.as_str().to_owned(),
+            subject,
+            provider,
+            name,
+            email: email.clone(),
+            verified: email.is_some() && claims.email_verified() == Some(true),
+            picture,
+        }
     };
     let mut tx = app.pool.begin().await?;
     users::lock(&mut tx).await?;
-    let allowed: bool = sqlx::query_scalar("SELECT enabled FROM providers WHERE name=$1")
-        .bind(&p.provider)
-        .fetch_one(&mut *tx)
-        .await?;
+    let allowed: bool =
+        sqlx::query_scalar("SELECT enabled AND generation=$2 FROM providers WHERE name=$1")
+            .bind(&p.provider)
+            .bind(version)
+            .fetch_one(&mut *tx)
+            .await?;
     if !allowed {
         return Err(fail());
     }
     session(app, h, tx, p, link).await
+}
+
+fn google_photo(value: &str) -> bool {
+    value.len() < 2048
+        && url::Url::parse(value).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url
+                    .host_str()
+                    .is_some_and(|host| host.ends_with(".googleusercontent.com"))
+        })
 }

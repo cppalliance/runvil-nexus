@@ -11,6 +11,10 @@
 !web/hero.jpg
 web/node_modules/
 web/dist/
+**/client_secret*.json
+**/*.p8
+**/.env*
+**/.local/
 !web/package.json
 !web/package-lock.json
 !web/tsconfig.json

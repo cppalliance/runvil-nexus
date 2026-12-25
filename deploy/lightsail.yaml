@@ -1,0 +1,44 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Dedicated Runvil Nexus Linux host and attached IPv4 address
+Parameters:
+  Blueprint:
+    Type: String
+    Description: Ubuntu 24.04 LTS blueprint ID verified in the target region
+  Bundle:
+    Type: String
+    Description: Approved Linux bundle ID with public IPv4
+  OperatorAddress:
+    Type: String
+    Description: Public operator IPv4 address in single-host CIDR notation
+    AllowedPattern: '^([0-9]{1,3}\.){3}[0-9]{1,3}/32$'
+Resources:
+  Host:
+    Type: AWS::Lightsail::Instance
+    Properties:
+      InstanceName: runvil-nexus
+      BlueprintId: !Ref Blueprint
+      BundleId: !Ref Bundle
+      Networking:
+        Ports:
+          - Protocol: tcp
+            FromPort: 22
+            ToPort: 22
+            Cidrs: [!Ref OperatorAddress]
+          - Protocol: tcp
+            FromPort: 80
+            ToPort: 80
+            Cidrs: [0.0.0.0/0]
+          - Protocol: tcp
+            FromPort: 443
+            ToPort: 443
+            Cidrs: [0.0.0.0/0]
+  PublicAddress:
+    Type: AWS::Lightsail::StaticIp
+    DependsOn: Host
+    Properties:
+      StaticIpName: runvil-nexus-ip
+      AttachedTo: runvil-nexus
+Outputs:
+  IPv4:
+    Description: DNS A record value
+    Value: !GetAtt PublicAddress.IpAddress

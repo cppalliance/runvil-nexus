@@ -1,0 +1,6 @@
+{$NEXUS_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=86400"
+    respond /auth/local 404
+    reverse_proxy nexus:8080
+}

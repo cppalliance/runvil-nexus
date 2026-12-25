@@ -19,6 +19,8 @@ FROM debian:bookworm-slim
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /nexus /usr/local/bin/nexus
 ENV NEXUS_LISTEN=0.0.0.0:8080
+ENV NEXUS_STATE_DIR=/var/lib/nexus
+RUN install -d -m 700 -o 65532 -g 65532 /var/lib/nexus
 EXPOSE 8080
 USER 65532:65532
 ENTRYPOINT ["nexus"]

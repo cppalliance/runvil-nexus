@@ -140,6 +140,70 @@ try {
   await request(admin, guest, undefined, 403);
   await change(id, "approve");
   assert.equal((await me(guest)).status, "active");
+  const configPath = admin + "/providers/";
+  const fixture = {
+    client_id: "Iv1.test",
+    client_secret: "dummy-value-never-return",
+  };
+  await request(configPath + "github", guest, fixture, 403);
+  await request(admin + "/github-manifest", guest, {}, 403);
+  const { manifest, state } = await request(admin + "/github-manifest", op, {});
+  assert.equal(manifest.redirect_url, origin + "/admin/github-return");
+  assert.deepEqual(manifest.callback_urls, [origin + "/auth/callback/github"]);
+  assert.deepEqual(manifest.default_permissions, { emails: "read" });
+  assert.ok(state.length > 32);
+  const badState = await fetch(
+    origin + "/admin/github-return?state=wrong&code=example",
+    {
+      headers: { cookie: op },
+      redirect: "manual",
+    },
+  );
+  assert.equal(badState.headers.get("location"), "/admin?error=manifest");
+  await request(configPath + "apple", op, fixture, 400);
+  await request(configPath + "google-oauth2", op, fixture, 400);
+  await request(configPath + "google-oauth2", op, {
+    ...fixture,
+    client_id: "example.apps.googleusercontent.com",
+  });
+  await request(configPath + "github", op, fixture);
+  await request(configPath + "github", op, fixture, 400);
+  await request(configPath + "github", op, { ...fixture, replace: true });
+  await request(configPath + "facebook", op, {
+    ...fixture,
+    client_id: "12345",
+  });
+  await request(configPath + "windowslive", op, {
+    ...fixture,
+    client_id: "test-microsoft",
+  });
+  const settings = await request(admin, op);
+  assert.deepEqual(settings.registered, [
+    "facebook",
+    "github",
+    "google-oauth2",
+    "windowslive",
+  ]);
+  assert.ok(!JSON.stringify(settings).includes(fixture.client_secret));
+  assert.deepEqual(
+    (await request("/api/v1/me", op)).available,
+    settings.registered,
+  );
+  assert.deepEqual((await request("/api/v1/me")).available, []);
+  await request("/auth/login/github", guest, { link: true }, 403);
+  const begin = async (key) =>
+    new URL((await request("/auth/login/" + key, op, { link: true })).url);
+  const github = await begin("github");
+  assert.equal(github.origin, "https://github.com");
+  assert.equal(
+    github.searchParams.get("redirect_uri"),
+    manifest.callback_urls[0],
+  );
+  assert.equal(github.searchParams.get("code_challenge_method"), "S256");
+  assert.ok(!github.href.includes(fixture.client_secret));
+  await policy("provider", "github", false);
+  await request("/auth/login/github", op, { link: true }, 403);
+  await policy("provider", "github", true);
   await request(
     admin,
     guest,
@@ -194,6 +258,10 @@ try {
   );
   compose("restart", "nexus");
   await ready();
+  assert.equal(
+    (await begin("facebook")).searchParams.get("client_id"),
+    "12345",
+  );
   assert.equal((await me(member)).status, "active");
   assert.ok(
     (await request(admin, op)).events.some(
@@ -206,7 +274,7 @@ try {
   const again = await request("/auth/operator", "", grant(), 303);
   assert.equal((await me(again)).id, owner.id);
   console.log(
-    "Passed setup race, registration, access controls, policies, session revocation, restart and operator recovery.",
+    "Passed setup race, provider registration, access controls, policies, session revocation, restart and operator recovery.",
   );
 } finally {
   // Only this process's random Compose project is disposable.

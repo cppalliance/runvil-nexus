@@ -6,7 +6,7 @@ todos:
     content: Embed the TypeScript client in the Rust executable and run locally with PostgreSQL.
     status: completed
   - id: identity
-    content: Exercise the Auth0 connections with real development credentials.
+    content: Exercise each installation-owned registration with real development credentials.
     status: pending
   - id: first-admin
     content: Claim and recover one administrator without requiring a social account.
@@ -124,7 +124,7 @@ Generate setup links and callback URLs from the configured origin. Register the 
 
 ## Delegate authentication
 
-The current adapter targets Auth0. It uses the named connection and checks the corresponding strategy prefix of the returned subject. Configure GitHub, Google, Apple, Facebook and Microsoft individually. Enable only those ready for use. Keep credentials outside the repository and disable password login at the broker.
+Each installation registers its own applications. Admin provides guided setup with the exact callback, a GitHub App manifest flow and import of Google client JSON. It also supports Microsoft personal accounts, Facebook Login and Sign in with Apple. The optional legacy Auth0 adapter remains an installation-level alternative. In local test mode, real sign-in is limited to explicitly linked operator identities. The [operator guide](../README.md) covers credential backups, callbacks and activation.
 
 Use a maintained OpenID Connect client library with the authorization code flow and PKCE. Bind one expiring sign-in attempt to the initiating browser. Validate state, nonce, signature, issuer, audience, and expiration. Reject replay. Request the minimum identity information needed for the page. The Nexus needs no repository permissions, contacts, or ongoing provider API access.
 
@@ -152,7 +152,7 @@ Use the [proposed server stack](../design/server.md) with a small Rust HTTP serv
 
 The Windows launcher and Docker build ran with PostgreSQL 17. The [integration test](../tests/smoke.mjs) exercised replacement and concurrent use of the administrator link, recovery, isolation of the test database, pending requests, exact verified domains, manual approval, rejection, revocation across sessions, restoration, role checks and a server restart.
 
-Chrome checks covered the two themes, desktop and narrow layouts down to 320 CSS pixels, photo upload and retrieval, simulated registration, approval and decommissioning. The installation used for testing was separate from the operator's local database. External sign-in, live profile retrieval, account linking with a real provider, physical-phone testing and AWS remain unverified.
+Chrome checks covered the two themes, desktop and narrow layouts down to 320 CSS pixels, photo upload and retrieval, simulated registration, approval and decommissioning. Tests also covered all five setup dialogs, Google JSON callback validation, provider configuration and access checks, manifest generation, credential encryption and persistence across restart. The installation used for testing was separate from the operator's local database. External sign-in, live profile retrieval, account linking with a real provider, physical-phone testing and AWS remain unverified.
 
 ## Scope after this cut
 

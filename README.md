@@ -37,23 +37,42 @@ Set `NEXUS_PORT` in an untracked `.env` to change the local port. The browser or
 
 A profile uses an available provider image or initials by default. Choose a JPEG, PNG or WebP up to 5 MB to override it. The browser crops a 192 × 192 JPEG. The server validates dimensions, size and decoding before saving. All avatar frames are rounded rectangles.
 
-## Real identities on a separate installation
+## Register sign-in providers for this Nexus
 
-The included adapter uses Auth0 as an OpenID Connect broker. It requires a configured regular web application. The social connections and provider credentials live at the broker. No provider credentials ship with Nexus. The local test installation works without any identity service.
+Each installation owns its registrations. Sign in with the console link and open **Admin → Sign-in providers**. Select **Set up** for a service. The dialog uses the configured site name and browser origin. Copy the exact return address into the provider console. Keep client secrets and private keys out of chat, logs and source control.
 
-Create an untracked `.env.identity` with your own values. Use a URL-safe random database password. The example leaves secrets blank deliberately.
+| Service | Setup in Nexus |
+| --- | --- |
+| Google | Create a Web application client. Add the authorized redirect URI, download the client JSON and choose **Import Google client JSON**. Nexus checks the callback and fills both fields. |
+| GitHub | Choose **Register on GitHub**. Review the name, ownership and permissions on GitHub. The manifest requests read access to email addresses and disables webhooks. Return in the same browser within 30 minutes. The manual section also supports an existing OAuth App. |
+| Microsoft | Register a Web redirect for personal Microsoft accounts. Enter the application ID and client secret value. |
+| Facebook | Create a Meta app with Facebook Login. Set its valid redirect URI and enter the app ID and secret. Use an app role or test user while in development. |
+| Apple | Requires a public HTTPS domain. Configure the Services ID, domain and return URL. Enter the team and key IDs and choose the Sign in with Apple .p8 file. |
+
+**Save & enable** stores credentials and enables the provider immediately. **Save & connect** also starts linking your own account. GitHub manifest registration returns to Admin where you can choose **Connect**. Saving checks the form. Complete the provider login to test the credentials. A switch controls future sign-ins and leaves existing sessions alone. **Edit** replaces credentials. Prefer rotating the secret on the same application because changing client IDs can change identity identifiers.
+
+In local test mode real logins are reserved for the administrator. A simulated member cannot link a real login. Unlinked real identities cannot register in this mode. After connecting, a provider can sign the administrator back in. Anyone with local access to a simulated member account can see your public profile, including the avatar. Keep this installation on loopback.
+
+### Connect the administrator's Google photo
+
+For the default Compose installation set Google's redirect URI to `http://localhost:18080/auth/callback`. Import the JSON under **Admin → Google → Set up** and choose **Save & connect**. Pick the Google account you control. Linking grants it administrator access. If more than ten minutes have passed since sign-in, use a fresh console link and choose **Connect** beside the saved provider.
+
+Nexus requests the profile, email and account identifier. It uses Google's photo URL when supplied, including a UserInfo lookup if the ID token omitted the picture. The browser loads that image from Google. If a custom upload already exists, choose **Account → Use provider photo → Save profile**. Initials remain available when the image cannot load. The console link continues to work.
+
+### Keep the installation key
+
+The server encrypts credentials in PostgreSQL with AES-256-GCM and a random key unique to this installation. Back up the key separately from the database. Compose persists `/var/lib/nexus/providers.key` on the `secrets` volume. Native builds use `NEXUS_STATE_DIR` or `.local`. All replicas must use the same key. Losing it requires restoring it or re-entering the provider credentials. Administrator API responses never include stored secrets.
+
+## Accept real member registrations
+
+Use a separate installation with `NEXUS_LOCAL_TEST=false`. Create an untracked `.env.identity` with a strong URL-safe database password. The example leaves the password blank deliberately.
 
 ```dotenv
 NEXUS_PORT=18081
 NEXUS_ORIGIN=http://localhost:18081
 NEXUS_LOCAL_TEST=false
 POSTGRES_PASSWORD=
-OIDC_ISSUER=https://your-tenant.example/
-OIDC_CLIENT_ID=
-OIDC_CLIENT_SECRET=
 ```
-
-Register the exact callback `http://localhost:18081/auth/callback` at the broker. Use an HTTPS issuer with a trailing slash and a confidential application with the token endpoint authentication method `client_secret_post`. Configure the connections you intend to test. Disable other login methods there.
 
 ```sh
 docker compose -p nexus-identity --env-file .env.identity up -d --build --wait
@@ -62,15 +81,9 @@ docker compose -p nexus-identity --env-file .env.identity exec nexus nexus admin
 
 Use the new operator link. Configure access rules afresh. The database records its mode on first startup. Switching modes requires a different database, even if there are no users yet.
 
-| Sign-in button | Expected Auth0 connection and subject prefix |
-| --- | --- |
-| GitHub | `github` |
-| Google | `google-oauth2` |
-| Facebook | `facebook` |
-| Apple | `apple` |
-| Microsoft personal account | `windowslive` |
+Set up the providers in this installation's Admin page. Verify sign-in and the trustworthiness of any verified email claim before enabling a domain rule. Addresses without verification require review. A rule grants admission once. It does not monitor continued employment.
 
-Only enable configured connections in **Admin**. The switches start on and control future logins. They do not configure the upstream service or terminate an existing session. Verify each provider and the trustworthiness of its `email_verified` claim before enabling a domain rule. The rule grants admission once. It does not monitor continued employment.
+For an existing installation using an Auth0 broker, keep `OIDC_ISSUER` (HTTPS with trailing slash), `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` configured together. This optional mode delegates provider configuration to the broker and uses `/auth/callback` with `client_secret_post`. In this mode the Admin page offers switches for `github`, `google-oauth2`, `facebook`, `apple` and `windowslive`. Changing identity issuers does not migrate accounts.
 
 The permanent identity key is issuer plus subject. Sign in through the same provider each time. To add a login, use **Account** within ten minutes of signing in and complete the provider prompt. Already registered identities cannot be merged. Matching an existing verified email sends a new account to review. Signing out ends the current Nexus session. The upstream provider may retain its own session.
 
@@ -82,4 +95,4 @@ For the end-to-end local checks, run `node tests/smoke.mjs` with Node 22 or late
 
 ## Before public deployment
 
-The planned public address is `https://nexus.runvil.org`. No infrastructure is provisioned here. Use a fresh, private PostgreSQL database and managed secrets, disable local testing, configure HTTPS and preserve the public Host header at the proxy. Register `https://nexus.runvil.org/auth/callback`. Verify the live connection names, subject prefixes, email claims, cancellation and linking behavior, session security, backups and restore before inviting the team. Add request throttling at the public ingress. Keep the local Compose credentials and test data private.
+The planned public address is `https://nexus.runvil.org`. No infrastructure is provisioned here. Use a fresh, private PostgreSQL database and managed secrets, disable local testing, configure HTTPS and preserve the public Host header at the proxy. Register each callback shown in Admin for that deployment. Verify the live connection names, subject prefixes, email claims, cancellation and linking behavior, session security, backups and restore before inviting the team. Add request throttling at the public ingress. Keep the local Compose credentials and test data private.

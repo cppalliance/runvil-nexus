@@ -72,7 +72,12 @@ pub async fn claimed(pool: &PgPool) -> Result<bool> {
     )
 }
 
-pub async fn admit(conn: &mut PgConnection, p: &Profile, link: Option<&[u8]>) -> Result<i32> {
+pub async fn admit(
+    conn: &mut PgConnection,
+    p: &Profile,
+    link: Option<&[u8]>,
+    operator_only: bool,
+) -> Result<i32> {
     let operator = p.issuer == "operator";
     if !operator
         && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users WHERE admin)")
@@ -81,23 +86,28 @@ pub async fn admit(conn: &mut PgConnection, p: &Profile, link: Option<&[u8]>) ->
     {
         return Err(Error::denied("The operator must finish setup first."));
     }
-    let existing:Option<(i32,String)>=sqlx::query_as("SELECT u.id,u.status FROM identities i JOIN users u ON u.id=i.user_id WHERE issuer=$1 AND subject=$2")
+    let existing:Option<(i32,String,bool)>=sqlx::query_as("SELECT u.id,u.status,u.admin FROM identities i JOIN users u ON u.id=i.user_id WHERE issuer=$1 AND subject=$2")
         .bind(&p.issuer).bind(&p.subject).fetch_optional(&mut *conn).await?;
     if let Some(session) = link {
-        let id:i32=sqlx::query_scalar("SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.digest=$1 AND expires>now() AND s.created>now()-interval '10 minutes' AND u.status='active'")
-            .bind(session).fetch_optional(&mut *conn).await?.ok_or(Error::denied("Sign in again to connect a provider."))?;
+        let id:i32=sqlx::query_scalar("SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.digest=$1 AND expires>now() AND s.created>now()-interval '10 minutes' AND u.status='active' AND (NOT $2 OR u.admin)")
+            .bind(session).bind(operator_only).fetch_optional(&mut *conn).await?.ok_or(Error::denied("Sign in again to connect a provider."))?;
         if existing.is_some() {
             return Err(Error::denied(
                 "That login is already registered. Accounts were left unchanged.",
             ));
         }
         add_identity(conn, id, p).await?;
-        sqlx::query("UPDATE users SET picture=coalesce(picture,$2), email=coalesce(email,$3), verified=CASE WHEN email IS NULL THEN $4 ELSE verified END WHERE id=$1")
+        sqlx::query("UPDATE users SET picture=coalesce($2,picture), email=coalesce(email,$3), verified=CASE WHEN email IS NULL THEN $4 ELSE verified END WHERE id=$1")
             .bind(id).bind(&p.picture).bind(&p.email).bind(p.verified).execute(&mut *conn).await?;
         audit(conn, Some(id), "Connected login", &p.provider).await?;
         return Ok(id);
     }
-    if let Some((id, state)) = existing {
+    // A real provider callback in local test mode may only return to a previously linked operator.
+    // Never fall through to normal registration or domain-based admission.
+    if operator_only && !matches!(existing, Some((_, _, true))) {
+        return Err(Error::denied("Account not linked."));
+    }
+    if let Some((id, state, _)) = existing {
         if state == "disabled" {
             return Err(Error::denied("This account has been decommissioned."));
         }
@@ -147,11 +157,14 @@ pub async fn me(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
         sqlx::query_scalar("SELECT name FROM providers WHERE enabled ORDER BY name")
             .fetch_all(&app.pool)
             .await?;
-    let current:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'verified',u.verified,'avatar',coalesce(u.avatar,u.picture),'admin',u.admin,'status',u.status,'providers',ARRAY(SELECT provider FROM identities WHERE user_id=u.id ORDER BY provider)) FROM users u JOIN sessions s ON u.id=s.user_id WHERE s.digest=$1 AND s.expires>now() AND u.status<>'disabled'")
+    let current:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'verified',u.verified,'avatar',coalesce(u.avatar,u.picture),'picture',u.picture,'admin',u.admin,'status',u.status,'providers',ARRAY(SELECT provider FROM identities WHERE user_id=u.id ORDER BY provider)) FROM users u JOIN sessions s ON u.id=s.user_id WHERE s.digest=$1 AND s.expires>now() AND u.status<>'disabled'")
         .bind(auth::sid(&app,&h)).fetch_optional(&app.pool).await?;
+    let available:Vec<String>=sqlx::query_scalar("SELECT name FROM providers p WHERE enabled AND ($1 OR credentials IS NOT NULL)
+        AND (NOT $2 OR $3 OR EXISTS (SELECT 1 FROM identities i JOIN users u ON u.id=i.user_id WHERE u.admin AND i.provider=p.name)) ORDER BY name")
+        .bind(app.oidc.is_some()).bind(app.demo).bind(current.as_ref().is_some_and(|u|u["admin"]==true)).fetch_all(&app.pool).await?;
     Ok(Json(
         json!({"site":app.site,"local":app.local,"claimed":claimed(&app.pool).await?,
-        "demo":app.demo,"configured":app.oidc.is_some(),"providers":providers,"user":current}),
+        "demo":app.demo,"available":available,"configured":!available.is_empty(),"providers":providers,"user":current}),
     ))
 }
 
@@ -170,8 +183,13 @@ pub async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Json<Value
         .fetch_all(&app.pool)
         .await?;
     let events:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('actor',u.name,'action',a.operation,'detail',a.detail,'date',a.happened) FROM audit a LEFT JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 100").fetch_all(&app.pool).await?;
+    let registered: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM providers WHERE credentials IS NOT NULL ORDER BY name",
+    )
+    .fetch_all(&app.pool)
+    .await?;
     Ok(Json(
-        json!({"domains":domains,"events":events,"origin":app.origin,"version":env!("CARGO_PKG_VERSION")}),
+        json!({"registered":registered,"broker":app.oidc.is_some(),"domains":domains,"events":events,"origin":app.origin,"version":env!("CARGO_PKG_VERSION")}),
     ))
 }
 
@@ -206,7 +224,7 @@ pub async fn policy(State(app): State<App>, h: HeaderMap, Json(input): Json<Poli
             )
         }
         "provider" => {
-            if sqlx::query("UPDATE providers SET enabled=$2 WHERE name=$1")
+            if sqlx::query("UPDATE providers SET enabled=$2,generation=generation+1 WHERE name=$1")
                 .bind(&input.value)
                 .bind(input.enabled)
                 .execute(&mut *tx)
@@ -316,6 +334,60 @@ pub async fn profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "requires a migrated disposable PostgreSQL database at NEXUS_TEST_DATABASE"]
+    async fn link_operator_photo() {
+        let pool = PgPool::connect(&std::env::var("NEXUS_TEST_DATABASE").unwrap())
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        let admin: i32 = sqlx::query_scalar("SELECT id FROM users WHERE admin")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        let member:i32=sqlx::query_scalar("INSERT INTO users(name,status,admission) VALUES ('Guest','active','Test') RETURNING id").fetch_one(&mut *tx).await.unwrap();
+        for id in [member, admin] {
+            sqlx::query("INSERT INTO sessions(user_id,digest) VALUES ($1,$2)")
+                .bind(id)
+                .bind(id.to_le_bytes().to_vec())
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        let profile = Profile {
+            issuer: auth::GOOGLE_ISSUER.into(),
+            provider: auth::GOOGLE_PROVIDER.into(),
+            subject: "test-subject".into(),
+            email: Some("test@example.test".into()),
+            verified: true,
+            name: "Test login".into(),
+            picture: Some("https://lh3.googleusercontent.com/fixture".into()),
+        };
+        assert!(admit(&mut tx, &profile, None, true).await.is_err());
+        assert!(
+            admit(&mut tx, &profile, Some(&member.to_le_bytes()), true)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            admit(&mut tx, &profile, Some(&admin.to_le_bytes()), true)
+                .await
+                .unwrap(),
+            admin
+        );
+        assert_eq!(admit(&mut tx, &profile, None, true).await.unwrap(), admin);
+        let saved: (bool, String, String) =
+            sqlx::query_as("SELECT admin,picture,email FROM users WHERE id=$1")
+                .bind(admin)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(
+            saved,
+            (true, profile.picture.unwrap(), profile.email.unwrap())
+        );
+        tx.rollback().await.unwrap();
+    }
     #[test]
     fn domain_matching() {
         assert_eq!(
