@@ -9,17 +9,17 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
 
-pub struct Profile {
-    pub issuer: String,
-    pub subject: String,
-    pub provider: String,
-    pub name: String,
-    pub email: Option<String>,
-    pub verified: bool,
-    pub picture: Option<String>,
+pub(crate) struct Profile {
+    pub(crate) issuer: String,
+    pub(crate) subject: String,
+    pub(crate) provider: String,
+    pub(crate) name: String,
+    pub(crate) email: Option<String>,
+    pub(crate) verified: bool,
+    pub(crate) picture: Option<String>,
 }
 
-pub async fn audit(
+pub(crate) async fn audit(
     conn: &mut PgConnection,
     actor: Option<i32>,
     operation: &str,
@@ -86,14 +86,14 @@ fn domain_keys(host: &str) -> Vec<String> {
 
 // Serialize admission decisions, link operations and administrator actions.
 // No network calls to external services while this lock is held.
-pub async fn lock(conn: &mut PgConnection) -> Result<()> {
+pub(crate) async fn lock(conn: &mut PgConnection) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(730881)")
         .execute(conn)
         .await?;
     Ok(())
 }
 
-pub async fn claimed(pool: &PgPool) -> Result<bool> {
+pub(crate) async fn claimed(pool: &PgPool) -> Result<bool> {
     Ok(
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE admin)")
             .fetch_one(pool)
@@ -101,7 +101,7 @@ pub async fn claimed(pool: &PgPool) -> Result<bool> {
     )
 }
 
-pub async fn admit(
+pub(crate) async fn admit(
     conn: &mut PgConnection,
     p: &Profile,
     link: Option<&[u8]>,
@@ -122,7 +122,8 @@ pub async fn admit(
         let id:i32=sqlx::query_scalar("SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.digest=$1 AND expires>now() AND s.created>now()-interval '10 minutes' AND u.status='active' AND (NOT $2 OR u.admin)")
             .bind(session).bind(operator_only).fetch_optional(&mut *conn).await?.ok_or(Error::denied("Sign in again to connect a provider."))?;
         if existing.is_some() {
-            return Err(Error::denied(
+            return Err(Error::login(
+                "linked",
                 "That login is already registered. Accounts were left unchanged.",
             ));
         }
@@ -135,7 +136,7 @@ pub async fn admit(
     // A real provider callback in local test mode may only return to a previously linked operator.
     // Never fall through to normal registration or domain-based admission.
     if operator_only && !matches!(existing, Some((_, _, true))) {
-        return Err(Error::denied("Account not linked."));
+        return Err(Error::login("unlinked", "Account not linked."));
     }
     if let Some((id, state, _)) = existing {
         if state == "disabled" {
@@ -144,11 +145,11 @@ pub async fn admit(
                     .bind(id)
                     .fetch_one(&mut *conn)
                     .await?;
-            return Err(Error::denied(if declined {
-                "Request declined."
+            return Err(if declined {
+                Error::login("declined", "Request declined.")
             } else {
-                "This account has been decommissioned."
-            }));
+                Error::login("disabled", "This account has been decommissioned.")
+            });
         }
         if invited && state == "pending" {
             sqlx::query("UPDATE users SET status='active',verified=true,admission='Invitation',decided_at=now() WHERE id=$1").bind(id).execute(&mut *conn).await?;
@@ -166,7 +167,7 @@ pub async fn admit(
         .fetch_one(&mut *conn)
         .await?;
     if !operator && !invited && registration == "closed" {
-        return Err(Error::denied("Registration is invitation only."));
+        return Err(Error::login("closed", "Registration is invitation only."));
     }
     let keys = verified_domain(p)
         .map(|host| domain_keys(&host))
@@ -204,12 +205,15 @@ async fn add_identity(conn: &mut PgConnection, id: i32, p: &Profile) -> Result<(
     let n=sqlx::query("INSERT INTO identities(user_id,issuer,subject,provider) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
         .bind(id).bind(&p.issuer).bind(&p.subject).bind(&p.provider).execute(conn).await?.rows_affected();
     if n == 0 {
-        return Err(Error::denied("That provider is already connected."));
+        return Err(Error::login(
+            "linked",
+            "That provider is already connected.",
+        ));
     }
     Ok(())
 }
 
-pub async fn me(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+pub(crate) async fn me(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let providers: Vec<String> =
         sqlx::query_scalar("SELECT name FROM providers WHERE enabled ORDER BY name")
             .fetch_all(&app.pool)
@@ -233,7 +237,7 @@ pub async fn me(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     ))
 }
 
-pub async fn directory(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+pub(crate) async fn directory(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let (_, admin) = auth::active(&app, &h).await?;
     let people:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',u.id,'name',u.name,'avatar',u.photo,'admin',u.admin,'operator',u.operator,'status',u.status,'joined',u.joined) ||
         CASE WHEN $1 THEN jsonb_build_object('email',u.email,'verified',u.verified,'admission',u.admission,'seen',u.last_seen,'revision',u.revision,'decided',u.decided_at,'providers',ARRAY(SELECT provider FROM identities WHERE user_id=u.id ORDER BY provider)) ELSE '{}'::jsonb END
@@ -242,7 +246,11 @@ pub async fn directory(State(app): State<App>, h: HeaderMap) -> Result<Json<Valu
     Ok(Json(json!(people)))
 }
 
-pub async fn avatar(State(app): State<App>, h: HeaderMap, Path(id): Path<i32>) -> Result<Response> {
+pub(crate) async fn avatar(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+) -> Result<Response> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     let photo: Option<String> = sqlx::query_scalar(
         "SELECT t.avatar FROM sessions s JOIN users viewer ON viewer.id=s.user_id
@@ -259,7 +267,7 @@ pub async fn avatar(State(app): State<App>, h: HeaderMap, Path(id): Path<i32>) -
         .as_deref()
         .and_then(|s| s.strip_prefix("data:image/jpeg;base64,"))
         .and_then(|s| STANDARD.decode(s).ok())
-        .ok_or(Error(StatusCode::NOT_FOUND, "Photo unavailable."))?;
+        .ok_or(Error::new(StatusCode::NOT_FOUND, "Photo unavailable."))?;
     Ok((
         [
             (header::CONTENT_TYPE, "image/jpeg"),
@@ -273,7 +281,7 @@ pub async fn avatar(State(app): State<App>, h: HeaderMap, Path(id): Path<i32>) -
         .into_response())
 }
 
-pub async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+pub(crate) async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     auth::admin(&app, &h).await?;
     let domains: Vec<String> = sqlx::query_scalar("SELECT name FROM domains ORDER BY name")
         .fetch_all(&app.pool)
@@ -290,12 +298,16 @@ pub async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Json<Value
 }
 
 #[derive(Deserialize)]
-pub struct Policy {
+pub(crate) struct Policy {
     kind: String,
     value: String,
     enabled: bool,
 }
-pub async fn policy(State(app): State<App>, h: HeaderMap, Json(input): Json<Policy>) -> Result<()> {
+pub(crate) async fn policy(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(input): Json<Policy>,
+) -> Result<()> {
     let actor = auth::admin(&app, &h).await?;
     let mut tx = app.pool.begin().await?;
     lock(&mut tx).await?;
@@ -366,11 +378,11 @@ pub async fn policy(State(app): State<App>, h: HeaderMap, Json(input): Json<Poli
 }
 
 #[derive(Deserialize)]
-pub struct Action {
+pub(crate) struct Action {
     action: String,
     revision: i64,
 }
-pub async fn change(
+pub(crate) async fn change(
     State(app): State<App>,
     h: HeaderMap,
     Path(id): Path<i32>,
@@ -422,11 +434,11 @@ pub async fn change(
 }
 
 #[derive(Deserialize)]
-pub struct Update {
+pub(crate) struct Update {
     name: String,
     avatar: Option<String>,
 }
-pub async fn profile(
+pub(crate) async fn profile(
     State(app): State<App>,
     h: HeaderMap,
     Json(input): Json<Update>,

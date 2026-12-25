@@ -3,14 +3,20 @@ use crate::{Error, Result, auth, providers::Credentials, users::Profile};
 use reqwest::RequestBuilder;
 use serde_json::Value;
 
-pub fn authorize(provider: &str, id: &str, redirect: &str, state: &str, challenge: &str) -> String {
+pub(crate) fn authorize(
+    provider: &str,
+    id: &str,
+    redirect: &str,
+    state: &str,
+    challenge: &str,
+) -> String {
     let github = provider == "github";
     let mut url = url::Url::parse(if github {
         "https://github.com/login/oauth/authorize"
     } else {
         "https://www.facebook.com/v27.0/dialog/oauth"
     })
-    .unwrap();
+    .expect("built-in OAuth endpoint must be a valid URL");
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("client_id", id)
@@ -50,7 +56,7 @@ async fn get_json(req: RequestBuilder) -> Result<Value> {
     }
     Ok(data)
 }
-pub async fn exchange(
+pub(crate) async fn exchange(
     provider: &str,
     config: &Credentials,
     redirect: &str,

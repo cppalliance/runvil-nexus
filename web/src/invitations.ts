@@ -1,34 +1,6 @@
 import { senderCard } from "./mail";
 import { icon } from "./icons";
-export interface Invitation {
-  id: number;
-  email: string;
-  sender: string;
-  created: string;
-  expires: string;
-  finished: string | null;
-  status:
-    | "manual"
-    | "sent"
-    | "sending"
-    | "accepted"
-    | "failed"
-    | "expired"
-    | "revoked";
-  failure: string | null;
-}
-export interface Inbox {
-  items: Invitation[];
-  smtp: boolean;
-  from?: string;
-  host?: string;
-}
-export interface Issued {
-  id: number;
-  status: "manual" | "sent" | "failed";
-  url: string;
-  body: string;
-}
+import type { Inbox, Manual } from "./api";
 const labels = {
   manual: "Link created",
   sent: "Submitted to mail server",
@@ -42,7 +14,7 @@ const when = (stamp: string) => new Date(stamp).toLocaleString();
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 
-export function invitationRows(inbox: Inbox, admin: boolean) {
+export function invitationRows(inbox: Inbox, admin: boolean): string {
   return (
     inbox.items
       .map((item) => {
@@ -65,7 +37,7 @@ export function invitations(
   admin: boolean,
   demo: boolean,
   ready: boolean,
-) {
+): string {
   const automatic = inbox.smtp && !demo;
   return `<div class="page-title"><div><div class="eyebrow">${admin ? "Administration" : "Operator"}</div><h1>Invitations</h1></div>
  <button class="secondary" id="refresh">${icon("refresh")} Refresh</button></div>
@@ -74,7 +46,7 @@ export function invitations(
  <p>Each link lasts 24 hours and works once. Sign-in must verify the invited email address for automatic approval. A new invitation replaces your earlier link for that address.</p>
  ${
    !ready
-     ? '<button class="secondary" data-nav="admin">Set up a sign-in provider</button>'
+     ? '<a class="secondary" data-nav="admin" href="/admin">Set up a sign-in provider</a>'
      : `<form id="invite" class="flex wrap">
  <label class="grow">Recipient<input type="email" required name="email" autocomplete="off" maxlength="254" placeholder="colleague@example.org"></label>
  <button class="primary">${demo ? "Create test link" : automatic ? "Send invitation" : "Prepare email"}</button>
@@ -90,7 +62,7 @@ export function invitations(
  <div id="invite-rows">${invitationRows(inbox, admin)}</div>
  </section>`;
 }
-export function showLink(result: Issued, email: string, demo: boolean) {
+export function showLink(result: Manual, email: string, demo: boolean): void {
   const modal = document.createElement("dialog");
   modal.setAttribute("aria-label", "Private invitation");
   const href =

@@ -1,3 +1,13 @@
+import * as v from "valibot";
+
+const googleClient = v.object({
+  web: v.object({
+    client_id: v.string(),
+    client_secret: v.string(),
+    redirect_uris: v.array(v.string()),
+  }),
+});
+
 type Guide = {
   url: string;
   portal: string;
@@ -72,7 +82,7 @@ export function setup(a: SetupActions): void {
   const field = (name: string, title: string, secret = false) =>
     `<label>${title}<input name="${name}" type="${secret ? "password" : "text"}" autocomplete="${secret ? "new-password" : "off"}" spellcheck="false" required></label>`;
   const copy = (name: string, title: string) =>
-    `<label>${title}<span class="flex"><input name="${name}" readonly><button type="button" data-copy="${name}" class="secondary">Copy</button></span></label>`;
+    `<div><label for="copy-${name}">${title}</label><span class="flex"><input id="copy-${name}" name="${name}" readonly><button type="button" data-copy="${name}" class="secondary">Copy</button></span></div>`;
   dialog.innerHTML = `<div class="between flex"><h2 class="flex" id="setup-title">${a.logo} ${a.name} setup</h2><button type="button" class="secondary" id="dismiss">Close</button></div>
   ${
     blocked
@@ -133,12 +143,9 @@ export function setup(a: SetupActions): void {
       input("client_id").value = input("client_secret").value = "";
       try {
         if (json.size > 65536) throw Error();
-        const { web } = JSON.parse(await json.text());
+        const { web } = v.parse(googleClient, JSON.parse(await json.text()));
         if (!web?.client_id || !web?.client_secret) throw Error();
-        if (
-          !Array.isArray(web.redirect_uris) ||
-          !web.redirect_uris.includes(callback)
-        ) {
+        if (!web.redirect_uris.includes(callback)) {
           message(
             "Add this exact redirect URI in Google, then download the updated JSON.",
           );
@@ -176,13 +183,13 @@ export function setup(a: SetupActions): void {
         post.submit();
       } catch (e) {
         manifest.disabled = false;
-        message((e as Error).message);
+        message(e instanceof Error ? e.message : "Registration failed.");
       }
     };
   const form = dialog.querySelector("form")!;
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const connect = (e.submitter as HTMLButtonElement)?.value === "connect";
+    const connect = e.submitter?.getAttribute("value") === "connect";
     const buttons = form.querySelectorAll<HTMLButtonElement>("button");
     buttons.forEach((b) => (b.disabled = true));
     try {
@@ -203,7 +210,7 @@ export function setup(a: SetupActions): void {
       dialog.close();
       await a.finish(connect);
     } catch (err) {
-      message((err as Error).message);
+      message(err instanceof Error ? err.message : "Setup failed.");
     } finally {
       buttons.forEach((b) => (b.disabled = false));
     }

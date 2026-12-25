@@ -22,6 +22,7 @@ services:
       retries: 20
     networks: [private]
   nexus:
+    stop_grace_period: 70s
     image: ${NEXUS_IMAGE:?Set a locally loaded image tag}
     pull_policy: never
     restart: unless-stopped

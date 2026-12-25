@@ -10,7 +10,7 @@ export const logos: Record<string, string> = {
   apple:
     '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.8.8c.1 1.2-.5 2.6-1.3 3.6-.9 1-2 1.6-3.2 1.5-.2-1.2.5-2.7 1.3-3.5.8-.9 2.1-1.6 3.2-1.6ZM20.7 8.4a5 5 0 0 0 .7 8.9c-.3 1-1.1 2.6-2 3.8-1 1.5-2 2.6-3.6 2.5-1.4 0-2-1-3.9-1s-2.5.9-3.9 1c-1.5 0-2.6-1.4-3.6-2.8-2.2-3.3-4-9.4-.9-13C4.9 6.1 7 5.5 9 6.2c1 .3 2.2.9 3 .9.7 0 2.1-.7 3.5-1 1.9-.3 3.9.5 5.2 2.3Z"/></svg>',
 };
-export function icon(id: string) {
+export function icon(id: string): string {
   const paths: Record<string, string> = {
     people:
       "M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M17 4a3.5 3.5 0 0 1 0 7m1 4q3 1 3 4v2",

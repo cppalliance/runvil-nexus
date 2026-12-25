@@ -19,17 +19,23 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{env, sync::Arc, time::Duration};
 
-pub fn secret() -> String {
+pub(crate) fn secret() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
-pub fn hash(value: &str) -> Vec<u8> {
+pub(crate) fn hash(value: &str) -> Vec<u8> {
     Sha256::digest(value.as_bytes()).to_vec()
 }
 fn cookie_name(app: &App, name: &str) -> String {
     if app.local {
-        format!("nexus_{}_{name}", app.origin.rsplit(':').next().unwrap())
+        format!(
+            "nexus_{}_{name}",
+            app.origin
+                .rsplit(':')
+                .next()
+                .expect("split always yields one segment")
+        )
     } else {
         format!("__Host-nexus_{name}")
     }
@@ -52,15 +58,15 @@ fn digest(app: &App, headers: &HeaderMap, name: &str) -> Vec<u8> {
         .find_map(|(k, v)| (k == key).then(|| hash(v)))
         .unwrap_or_default()
 }
-pub fn sid(app: &App, h: &HeaderMap) -> Vec<u8> {
+pub(crate) fn sid(app: &App, h: &HeaderMap) -> Vec<u8> {
     digest(app, h, "session")
 }
 
-pub async fn active(app: &App, h: &HeaderMap) -> Result<(i32, bool)> {
+pub(crate) async fn active(app: &App, h: &HeaderMap) -> Result<(i32, bool)> {
     sqlx::query_as("SELECT u.id,u.admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.digest=$1 AND expires>now() AND u.status='active'")
         .bind(sid(app,h)).fetch_optional(&app.pool).await?.ok_or(Error::denied("An approved account is required."))
 }
-pub async fn admin(app: &App, h: &HeaderMap) -> Result<i32> {
+pub(crate) async fn admin(app: &App, h: &HeaderMap) -> Result<i32> {
     let (id, admin) = active(app, h).await?;
     if !admin {
         return Err(Error::denied("Administrator access required."));
@@ -68,7 +74,7 @@ pub async fn admin(app: &App, h: &HeaderMap) -> Result<i32> {
     Ok(id)
 }
 
-pub async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Response> {
+pub(crate) async fn logout(State(app): State<App>, h: HeaderMap) -> Result<Response> {
     sqlx::query("DELETE FROM sessions WHERE digest=$1")
         .bind(sid(&app, &h))
         .execute(&app.pool)
@@ -103,7 +109,7 @@ async fn session(
             Ok(id) => Some(id),
             Err(e) => {
                 // Persist the failed attempt without creating a login.
-                if e.0 == axum::http::StatusCode::FORBIDDEN {
+                if e.status == axum::http::StatusCode::FORBIDDEN {
                     tx.commit().await?;
                 }
                 return Err(e);
@@ -157,7 +163,7 @@ async fn session(
         .into_response())
 }
 
-pub async fn issue(app: &App) -> anyhow::Result<()> {
+pub(crate) async fn issue(app: &App) -> anyhow::Result<()> {
     let token = secret();
     sqlx::query("INSERT INTO setup_links (login,digest) VALUES ('operator',$1) ON CONFLICT(login) DO UPDATE SET digest=excluded.digest,expires=excluded.expires")
         .bind(hash(&token)).execute(&app.pool).await?;
@@ -166,10 +172,10 @@ pub async fn issue(app: &App) -> anyhow::Result<()> {
 }
 
 #[derive(Deserialize)]
-pub struct Link {
+pub(crate) struct Link {
     token: String,
 }
-pub async fn redeem(
+pub(crate) async fn redeem(
     State(app): State<App>,
     h: HeaderMap,
     Json(link): Json<Link>,
@@ -201,14 +207,14 @@ pub async fn redeem(
 }
 
 #[derive(Deserialize)]
-pub struct LocalRegistration {
+pub(crate) struct LocalRegistration {
     invite: Option<String>,
     name: String,
     email: String,
     verified: bool,
 }
 // A disposable test issuer. Never enabled alongside real credentials.
-pub async fn local(
+pub(crate) async fn local(
     State(app): State<App>,
     h: HeaderMap,
     Json(input): Json<LocalRegistration>,
@@ -248,10 +254,10 @@ pub async fn local(
     .await
 }
 
-pub const GOOGLE_ISSUER: &str = "https://accounts.google.com";
-pub const GOOGLE_PROVIDER: &str = "google-oauth2";
+pub(crate) const GOOGLE_ISSUER: &str = "https://accounts.google.com";
+pub(crate) const GOOGLE_PROVIDER: &str = "google-oauth2";
 
-pub fn redirect(app: &App, provider: &str) -> String {
+pub(crate) fn redirect(app: &App, provider: &str) -> String {
     if app.oidc.is_some() || provider == GOOGLE_PROVIDER {
         format!("{}/auth/callback", app.origin)
     } else {
@@ -259,7 +265,7 @@ pub fn redirect(app: &App, provider: &str) -> String {
     }
 }
 
-pub fn http() -> Result<reqwest::Client> {
+pub(crate) fn http() -> Result<reqwest::Client> {
     reqwest::ClientBuilder::new()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
@@ -269,7 +275,7 @@ pub fn http() -> Result<reqwest::Client> {
         .map_err(|_| Error::bad("Unable to initialize HTTPS."))
 }
 
-pub struct Broker {
+pub(crate) struct Broker {
     issuer: IssuerUrl,
     client: ClientId,
     secret: ClientSecret,
@@ -277,7 +283,7 @@ pub struct Broker {
     http: reqwest::Client,
 }
 impl Broker {
-    pub fn load(origin: &str, demo: bool) -> anyhow::Result<Option<Self>> {
+    pub(crate) fn load(origin: &str, demo: bool) -> anyhow::Result<Option<Self>> {
         let get = |key: &str| env::var(key).unwrap_or_default();
         let (issuer, client, key) = (
             get("OIDC_ISSUER"),
@@ -341,11 +347,11 @@ fn resolve(
     }))
 }
 #[derive(Deserialize)]
-pub struct Intent {
+pub(crate) struct Intent {
     invite: Option<String>,
     link: bool,
 }
-pub async fn start(
+pub(crate) async fn start(
     State(app): State<App>,
     Path(provider): Path<String>,
     h: HeaderMap,
@@ -357,7 +363,7 @@ pub async fn start(
     if let Some(value) = &intent.invite {
         let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM invitation_status WHERE digest=$1 AND dismissed IS NULL AND status IN ('manual','sent'))").bind(hash(value)).fetch_one(&app.pool).await?;
         if !valid {
-            return Err(Error::denied("Invitation expired or unavailable."));
+            return Err(Error::EXPIRED);
         }
     }
     let (creds, generation) = crate::providers::read(&app, &provider).await?;
@@ -446,15 +452,19 @@ pub async fn start(
 }
 
 #[derive(Deserialize)]
-pub struct Callback {
-    pub code: Option<String>,
-    pub state: Option<String>,
+pub(crate) struct Callback {
+    pub(crate) code: Option<String>,
+    pub(crate) state: Option<String>,
 }
-pub async fn callback(State(app): State<App>, h: HeaderMap, Query(q): Query<Callback>) -> Response {
+pub(crate) async fn callback(
+    State(app): State<App>,
+    h: HeaderMap,
+    Query(q): Query<Callback>,
+) -> Response {
     complete(app, h, q, None).await
 }
 
-pub async fn direct_callback(
+pub(crate) async fn direct_callback(
     State(app): State<App>,
     Path(provider): Path<String>,
     h: HeaderMap,
@@ -465,7 +475,7 @@ pub async fn direct_callback(
 
 // Apple's cross-site form_post cannot carry our SameSite=Lax session.
 // Return to a top-level GET. Only the subsequent, browser-bound exchange can sign in.
-pub async fn apple_post(axum::Form(q): axum::Form<Callback>) -> Redirect {
+pub(crate) async fn apple_post(axum::Form(q): axum::Form<Callback>) -> Redirect {
     let mut query = url::form_urlencoded::Serializer::new(String::new());
     if let Some(state) = q.state {
         query.append_pair("state", &state);
@@ -475,7 +485,7 @@ pub async fn apple_post(axum::Form(q): axum::Form<Callback>) -> Redirect {
     }
     Redirect::to(&format!("/auth/callback/apple?{}", query.finish()))
 }
-pub async fn apple_callback(
+pub(crate) async fn apple_callback(
     State(app): State<App>,
     h: HeaderMap,
     Query(q): Query<Callback>,
@@ -487,25 +497,7 @@ async fn complete(app: App, h: HeaderMap, q: Callback, path: Option<String>) -> 
     match exchange(&app, &h, q, path).await {
         Ok(r) => r,
         Err(e) => {
-            let msg = if e.1 == "Invitation expired or unavailable." {
-                "expired"
-            } else if e.1 == "Provider did not verify the invited address." {
-                "mismatch"
-            } else if e.1 == "Account needs administrator review." {
-                "conflict"
-            } else if e.1 == "Registration is invitation only." {
-                "closed"
-            } else if e.1 == "Account not linked." {
-                "unlinked"
-            } else if e.1 == "This account has been decommissioned." {
-                "disabled"
-            } else if e.1 == "Request declined." {
-                "declined"
-            } else if e.1.starts_with("That ") {
-                "linked"
-            } else {
-                "login"
-            };
+            let msg = e.login_code;
             Redirect::to(&format!("/?error={msg}")).into_response()
         }
     }

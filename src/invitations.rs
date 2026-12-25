@@ -12,7 +12,7 @@ use sqlx::PgConnection;
 use std::time::Duration;
 
 #[derive(Deserialize, Serialize)]
-pub struct Mail {
+pub(crate) struct Mail {
     host: String,
     port: u16,
     username: String,
@@ -90,7 +90,7 @@ impl Mail {
         Ok(())
     }
 }
-pub async fn test_saved(State(app): State<App>, h: HeaderMap) -> Result<()> {
+pub(crate) async fn test_saved(State(app): State<App>, h: HeaderMap) -> Result<()> {
     auth::admin(&app, &h).await?;
     if app.demo {
         return Err(Error::bad("Local testing cannot send mail."));
@@ -105,7 +105,7 @@ pub async fn test_saved(State(app): State<App>, h: HeaderMap) -> Result<()> {
     )?;
     mail.send_test().await
 }
-pub async fn configure(
+pub(crate) async fn configure(
     State(app): State<App>,
     h: HeaderMap,
     Json(input): Json<Option<Mail>>,
@@ -153,7 +153,7 @@ async fn sender(conn: &mut PgConnection, app: &App, h: &HeaderMap) -> Result<(i3
     sqlx::query_as("SELECT u.id,u.admin FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.digest=$1 AND s.expires>now() AND u.status='active' AND (u.admin OR u.operator)")
         .bind(auth::sid(app,h)).fetch_optional(conn).await?.ok_or(Error::denied("Invitation permission required."))
 }
-pub async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+pub(crate) async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let mut conn = app.pool.acquire().await?;
     let (actor, admin) = sender(&mut conn, &app, &h).await?;
     let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',i.id,'email',i.email,'sender',u.name,'created',i.created,'expires',i.expires,'status',i.status,'finished',i.finished,'failure',CASE WHEN i.status='failed' AND i.failure IS NULL THEN 'Mail submission interrupted.' ELSE i.failure END)
@@ -175,11 +175,11 @@ pub async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     ))
 }
 #[derive(Deserialize)]
-pub struct Create {
+pub(crate) struct Create {
     email: String,
     manual: bool,
 }
-pub async fn create(
+pub(crate) async fn create(
     State(app): State<App>,
     h: HeaderMap,
     Json(input): Json<Create>,
@@ -262,7 +262,7 @@ pub async fn create(
             .await;
         let status = if result.is_ok() { "sent" } else { "failed" };
         let changed=sqlx::query("UPDATE invitations SET state=$2,failure=$3,finished=CASE WHEN $2='failed' THEN now() END WHERE id=$1 AND state='sending' AND created>now()-interval '2 minutes'")
-            .bind(id).bind(status).bind(result.err().map(|e|e.1)).execute(&app.pool).await?;
+            .bind(id).bind(status).bind(result.err().map(|e|e.message)).execute(&app.pool).await?;
         if changed.rows_affected() == 0 {
             return Err(Error::bad(
                 "Invitation changed during delivery. Refresh invitations.",
@@ -277,11 +277,15 @@ pub async fn create(
 }
 
 #[derive(Deserialize)]
-pub struct Manage {
+pub(crate) struct Manage {
     action: String,
     id: Option<i32>,
 }
-pub async fn manage(State(app): State<App>, h: HeaderMap, Json(input): Json<Manage>) -> Result<()> {
+pub(crate) async fn manage(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(input): Json<Manage>,
+) -> Result<()> {
     let mut tx = app.pool.begin().await?;
     users::lock(&mut tx).await?;
     let (actor, admin) = sender(&mut tx, &app, &h).await?;
@@ -313,7 +317,10 @@ pub async fn manage(State(app): State<App>, h: HeaderMap, Json(input): Json<Mana
         &if all {
             format!("{n} entries")
         } else {
-            format!("#{}", input.id.unwrap())
+            format!(
+                "#{}",
+                input.id.expect("single invitation action requires an ID")
+            )
         },
     )
     .await?;
@@ -321,32 +328,42 @@ pub async fn manage(State(app): State<App>, h: HeaderMap, Json(input): Json<Mana
     Ok(())
 }
 
-pub async fn validate(conn: &mut PgConnection, digest: &[u8], p: &users::Profile) -> Result<i32> {
+pub(crate) async fn validate(
+    conn: &mut PgConnection,
+    digest: &[u8],
+    p: &users::Profile,
+) -> Result<i32> {
     let (id,email):(i32,String)=sqlx::query_as("SELECT i.id,i.email FROM invitation_status i JOIN users u ON u.id=i.sender
         WHERE digest=$1 AND i.status IN ('manual','sent') AND dismissed IS NULL AND u.status='active' AND (u.admin OR u.operator)")
-        .bind(digest).fetch_optional(&mut *conn).await?.ok_or(Error::denied("Invitation expired or unavailable."))?;
+        .bind(digest).fetch_optional(&mut *conn).await?.ok_or(Error::EXPIRED)?;
     let failure = if !p.verified
         || !p
             .email
             .as_ref()
             .is_some_and(|s| s.eq_ignore_ascii_case(&email))
     {
-        Some("Provider did not verify the invited address.")
+        Some(Error::login(
+            "mismatch",
+            "Provider did not verify the invited address.",
+        ))
     } else {
         let conflict:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users u WHERE
           (verified AND lower(email)=$1 AND status='disabled') OR
           (verified AND lower(email)=$1 AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=u.id AND issuer=$2 AND subject=$3)) OR
           (EXISTS(SELECT 1 FROM identities WHERE user_id=u.id AND issuer=$2 AND subject=$3) AND (status='disabled' OR lower(email) IS DISTINCT FROM $1)))")
           .bind(email).bind(&p.issuer).bind(&p.subject).fetch_one(&mut *conn).await?;
-        conflict.then_some("Account needs administrator review.")
+        conflict.then_some(Error::login(
+            "conflict",
+            "Account needs administrator review.",
+        ))
     };
     if let Some(reason) = failure {
         sqlx::query("UPDATE invitations SET failure=$1 WHERE id=$2")
-            .bind(reason)
+            .bind(reason.message)
             .bind(id)
             .execute(conn)
             .await?;
-        return Err(Error::denied(reason));
+        return Err(reason);
     }
     Ok(id)
 }

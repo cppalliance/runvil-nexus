@@ -15,6 +15,7 @@ services:
       retries: 20
     restart: unless-stopped
   nexus:
+    stop_grace_period: 70s
     build: .
     volumes:
       - secrets:/var/lib/nexus

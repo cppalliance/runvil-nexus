@@ -13,5 +13,8 @@
     "image-size": "^2.4.0",
     "markdown-it": "14.4.0",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "valibot": "^1.6.0"
   }
 }

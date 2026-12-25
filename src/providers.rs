@@ -17,26 +17,26 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub fn load_key() -> anyhow::Result<LessSafeKey> {
+pub(crate) fn load_key() -> anyhow::Result<LessSafeKey> {
     let dir = PathBuf::from(env::var("NEXUS_STATE_DIR").unwrap_or_else(|_| ".local".into()));
-    fs::create_dir_all(&dir)?;
+    key_in(&dir)
+}
+
+fn key_in(dir: &std::path::Path) -> anyhow::Result<LessSafeKey> {
+    fs::create_dir_all(dir)?;
     let path = dir.join("providers.key");
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    match options.open(&path) {
-        Ok(mut f) => {
-            let mut key = [0; 32];
-            OsRng.fill_bytes(&mut key);
-            f.write_all(&key)?;
-            f.sync_all()?;
+    // Concurrent starts must converge on one complete key. Never replace a damaged key.
+    if !path.try_exists()? {
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        let mut key = [0; 32];
+        OsRng.fill_bytes(&mut key);
+        file.write_all(&key)?;
+        file.as_file().sync_all()?;
+        if let Err(error) = file.persist_noclobber(&path)
+            && error.error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(error.error.into());
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-        Err(e) => return Err(e.into()),
     }
     let key = aead::UnboundKey::new(&aead::AES_256_GCM, &fs::read(path)?)
         .map_err(|_| anyhow::anyhow!("Invalid providers.key"))?;
@@ -44,17 +44,17 @@ pub fn load_key() -> anyhow::Result<LessSafeKey> {
 }
 
 #[derive(Deserialize, Serialize)]
-pub struct Credentials {
-    pub client_id: String,
-    pub client_secret: String,
+pub(crate) struct Credentials {
+    pub(crate) client_id: String,
+    pub(crate) client_secret: String,
     #[serde(default)]
-    pub team_id: String,
+    pub(crate) team_id: String,
     #[serde(default)]
-    pub key_id: String,
+    pub(crate) key_id: String,
 }
 
 impl Credentials {
-    pub fn secret(&self, provider: &str) -> Result<String> {
+    pub(crate) fn secret(&self, provider: &str) -> Result<String> {
         if provider != "apple" {
             return Ok(self.client_secret.clone());
         }
@@ -106,7 +106,7 @@ pub(crate) fn open<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(data).map_err(|_| bad())
 }
 
-pub async fn read(app: &App, provider: &str) -> Result<(Option<Credentials>, i64)> {
+pub(crate) async fn read(app: &App, provider: &str) -> Result<(Option<Credentials>, i64)> {
     let (blob, generation): (Option<Vec<u8>>, i64) =
         sqlx::query_as("SELECT credentials,generation FROM providers WHERE name=$1 AND enabled")
             .bind(provider)
@@ -175,14 +175,14 @@ async fn store(
 }
 
 #[derive(Deserialize)]
-pub struct Setup {
+pub(crate) struct Setup {
     #[serde(flatten)]
     credentials: Credentials,
     #[serde(default)]
     replace: bool,
 }
 
-pub async fn save(
+pub(crate) async fn save(
     State(app): State<App>,
     Path(provider): Path<String>,
     h: HeaderMap,
@@ -191,7 +191,7 @@ pub async fn save(
     store(&app, &h, &provider, input.credentials, input.replace).await
 }
 
-pub async fn manifest(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+pub(crate) async fn manifest(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     auth::admin(&app, &h).await?;
     if app.oidc.is_some() {
         return Err(Error::bad("This installation uses an external broker."));
@@ -209,7 +209,7 @@ pub async fn manifest(State(app): State<App>, h: HeaderMap) -> Result<Json<Value
     }})))
 }
 
-pub async fn finish_manifest(
+pub(crate) async fn finish_manifest(
     State(app): State<App>,
     h: HeaderMap,
     Query(q): Query<auth::Callback>,
@@ -262,6 +262,20 @@ async fn convert_manifest(app: &App, h: &HeaderMap, q: auth::Callback) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn key_is_stable_and_corruption_is_not_overwritten() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("providers.key");
+        key_in(dir.path())?;
+        let original = fs::read(&path)?;
+        key_in(dir.path())?;
+        assert_eq!(fs::read(&path)?, original);
+        fs::write(&path, b"partial")?;
+        assert!(key_in(dir.path()).is_err());
+        assert_eq!(fs::read(path)?, b"partial");
+        Ok(())
+    }
+
     #[test]
     fn credentials_are_bound_to_provider() {
         let key = LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &[7; 32]).unwrap());

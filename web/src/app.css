@@ -83,12 +83,14 @@ small,
   font-size: 12px;
 }
 button,
+:where(a[data-nav]),
 input,
 dialog {
   font: inherit;
   color: inherit;
 }
 button,
+:where(a[data-nav]),
 .file {
   cursor: pointer;
   display: inline-flex;
@@ -104,28 +106,33 @@ button,
   background: none;
   line-height: 1.4;
 }
+:where(a[data-nav]) {
+  text-decoration: none;
+}
 button:disabled {
   cursor: default;
   color: var(--dim);
 }
 button:hover:not(:disabled),
+:where(a[data-nav]):hover,
 .file:hover {
   background: var(--raised);
   border-color: var(--edge);
 }
 button:focus-visible,
+:where(a[data-nav]):focus-visible,
 summary:focus-visible,
 .file:focus-within,
 input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-button.primary {
+:is(button, a).primary {
   background: var(--accent);
   color: var(--ink);
   border-color: var(--accent);
 }
-button.primary:hover:not(:disabled) {
+:is(button, a).primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent), var(--text) 14%);
   border-color: var(--accent);
 }
@@ -211,15 +218,15 @@ nav {
   gap: 8px;
   padding: 0 max(18px, calc((100% - 1080px) / 2));
 }
-nav button {
+nav a {
   color: var(--sub);
   border: 0;
   border-radius: 0;
   border-bottom: 2px solid transparent;
   min-height: 48px;
 }
-nav button[aria-current="page"],
-nav button[aria-current="page"]:hover:not(:disabled) {
+nav a[aria-current="page"],
+nav a[aria-current="page"]:hover:not(:disabled) {
   border-bottom-color: var(--accent);
   color: var(--accent);
 }
@@ -799,7 +806,7 @@ button[data-action="approve"] svg {
   .signup {
     padding: 15px;
   }
-  .signup .flex button {
+  .signup .flex :is(button, a) {
     flex-grow: 1;
   }
   .center,
@@ -834,7 +841,7 @@ button[data-action="approve"] svg {
     padding: 0 6px;
     gap: 2px;
   }
-  nav button {
+  nav a {
     font-size: 12px;
     gap: 6px;
     padding: 9px;
@@ -849,9 +856,19 @@ button[data-action="approve"] svg {
 }
 @media (pointer: coarse) {
   button,
+  :where(a[data-nav]),
   .file,
   .check,
   summary {
     min-height: 44px;
   }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

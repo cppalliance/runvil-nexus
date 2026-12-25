@@ -5,7 +5,18 @@ const { JSDOM } = require("jsdom"),
 const html = fs.readFileSync("web/src/index.html", "utf8");
 const js = fs.readFileSync("web/dist/app.js", "utf8");
 const created = new Date().toISOString();
+const profile = {
+  avatar: null,
+  picture: null,
+  email: null,
+  verified: false,
+  admin: false,
+  admission: "Automatic approval",
+  decided: null,
+  revision: 1,
+};
 const owner = {
+  ...profile,
   id: 1,
   name: "Owner",
   admin: true,
@@ -15,6 +26,7 @@ const owner = {
   joined: created,
 };
 const applicant = {
+  ...profile,
   id: 2,
   name: "<Applicant>",
   status: "pending",
@@ -28,6 +40,8 @@ const applicant = {
 const items = [];
 const state = {
   site: "Nexus",
+  demo: false,
+  local: false,
   claimed: true,
   configured: true,
   registration: "review",
@@ -69,6 +83,8 @@ async function test(path, user, exercise) {
     if (path === "/api/v1/people") return Response.json([owner, applicant]);
     if (path === "/api/v1/admin")
       return Response.json({
+        broker: false,
+        version: "test",
         registered: ["github"],
         domains: ["example.org", "*.example.org"],
         origin: w.location.origin,
@@ -79,8 +95,8 @@ async function test(path, user, exercise) {
         return Response.json({
           items,
           smtp: !!savedSender,
-          from: savedSender?.from,
-          host: savedSender?.host,
+          from: savedSender?.from ?? null,
+          host: savedSender?.host ?? null,
         });
       items.push({
         email: data.email,
@@ -89,8 +105,12 @@ async function test(path, user, exercise) {
         id: 1,
         created,
         expires: created,
+        finished: null,
+        failure: null,
       });
       return Response.json({
+        id: 1,
+        status: "manual",
         url: w.location.origin + "/join#invite=test",
         body: "message",
       });
@@ -115,7 +135,12 @@ async function test(path, user, exercise) {
   }
 }
 (async () => {
+  await test("/people", { ...owner, admin: "false" }, async (q) => {
+    assert(q("#refresh"));
+    assert.match(q("#notice").textContent, /Unexpected server response/);
+  });
   await test("/people", owner, async (q, confirm) => {
+    assert.equal(q("nav a[data-nav=invitations]").pathname, "/invitations");
     assert(q("[data-action=reject] svg"));
     assert(q("#list").textContent.includes("<Applicant>"));
     q("[data-action=approve]").click();
@@ -130,6 +155,7 @@ async function test(path, user, exercise) {
     assert.equal(calls.at(-1)[1].action, "grant");
     q("[data-nav=invitations]").click();
     await wait();
+    assert(q("main:focus"));
     q("#invite input").value = "guest@example.org";
     q("#invite button").click();
     await wait();
@@ -217,6 +243,8 @@ async function test(path, user, exercise) {
   });
   await test("/", { ...applicant, status: "pending" }, async (q) => {
     assert(q("#profile"));
+    assert.equal(q("h1").textContent, "Your request is in");
+    assert(!q("h1 ~ h1, .page-title h1"));
     assert(!q("nav"));
   });
   await test("/join#invite=abc", null, async (q, _, w) => {

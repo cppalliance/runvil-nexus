@@ -12,7 +12,7 @@ use axum::{
     routing::{get, post},
 };
 use serde_json::json;
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{Connection, PgConnection, PgPool, postgres::PgPoolOptions};
 use std::{env, sync::Arc, time::Duration};
 
 #[derive(Clone)]
@@ -28,14 +28,35 @@ struct App {
 
 type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
-struct Error(StatusCode, &'static str);
+struct Error {
+    status: StatusCode,
+    message: &'static str,
+    login_code: &'static str,
+}
+
 impl Error {
+    const fn new(status: StatusCode, message: &'static str) -> Self {
+        Self {
+            status,
+            message,
+            login_code: "login",
+        }
+    }
     fn bad(msg: &'static str) -> Self {
-        Self(StatusCode::BAD_REQUEST, msg)
+        Self::new(StatusCode::BAD_REQUEST, msg)
     }
     fn denied(msg: &'static str) -> Self {
-        Self(StatusCode::FORBIDDEN, msg)
+        Self::new(StatusCode::FORBIDDEN, msg)
     }
+    // Redirect codes are part of the SPA contract, independent of display text.
+    const fn login(login_code: &'static str, message: &'static str) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            message,
+            login_code,
+        }
+    }
+    const EXPIRED: Self = Self::login("expired", "Invitation expired or unavailable.");
 }
 impl From<sqlx::Error> for Error {
     fn from(err: sqlx::Error) -> Self {
@@ -43,7 +64,7 @@ impl From<sqlx::Error> for Error {
             "Database operation failed: {:?}",
             std::mem::discriminant(&err)
         );
-        Self(
+        Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Database operation failed. Please retry.",
         )
@@ -51,7 +72,7 @@ impl From<sqlx::Error> for Error {
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({"error":self.1}))).into_response()
+        (self.status, Json(json!({"error":self.message}))).into_response()
     }
 }
 
@@ -61,7 +82,11 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
         .get(header::HOST)
         .and_then(|x| x.to_str().ok())
         .unwrap_or("");
-    let expected = app.origin.split_once("://").unwrap().1;
+    let expected = app
+        .origin
+        .split_once("://")
+        .expect("startup validated the canonical origin")
+        .1;
     if !host.eq_ignore_ascii_case(expected) && req.uri().path() != "/health" {
         return Error::bad("Unexpected host.").into_response();
     }
@@ -76,7 +101,26 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     {
         return Error::denied("Request origin rejected.").into_response();
     }
-    let mut res = next.run(req).await;
+    // Allow mail delivery and multi-step provider exchanges to finish.
+    let seconds = match req.uri().path() {
+        "/health" => 3,
+        "/api/v1/invitations" | "/api/v1/admin/mail" | "/api/v1/admin/mail/test"
+            if req.method() == Method::POST =>
+        {
+            60
+        }
+        path if path.starts_with("/auth/") || path == "/admin/github-return" => 60,
+        _ => 15,
+    };
+    let mut res = tokio::time::timeout(Duration::from_secs(seconds), next.run(req))
+        .await
+        .unwrap_or_else(|_| {
+            Error::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Request timed out. Refresh before retrying.",
+            )
+            .into_response()
+        });
     let headers = res.headers_mut();
     headers
         .entry(header::CACHE_CONTROL)
@@ -201,12 +245,25 @@ async fn main() -> anyhow::Result<()> {
     let demo = env::var("NEXUS_LOCAL_TEST").as_deref() == Ok("true");
     anyhow::ensure!(!demo || local, "Local testing requires a loopback origin");
     let oidc = auth::Broker::load(&origin, demo)?.map(Arc::new);
+    let database = env::var("DATABASE_URL")?;
+    // Schema changes may take longer than interactive queries.
+    let mut migration =
+        tokio::time::timeout(Duration::from_secs(8), PgConnection::connect(&database)).await??;
+    sqlx::migrate!().run(&mut migration).await?;
+    drop(migration);
     let pool = PgPoolOptions::new()
         .max_connections(12)
         .acquire_timeout(Duration::from_secs(8))
-        .connect(&env::var("DATABASE_URL")?)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET statement_timeout = '12s'")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&database)
         .await?;
-    sqlx::migrate!().run(&pool).await?;
     // Never carry simulated accounts or their sessions into a network deployment.
     let matching: bool = sqlx::query_scalar(
         "INSERT INTO installation(singleton,local_test) VALUES (true,$1)
@@ -236,6 +293,88 @@ async fn main() -> anyhow::Result<()> {
     let address = env::var("NEXUS_LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("Nexus ready at {} (listening on {address})", app.origin);
-    axum::serve(listener, routes(app)).await?;
+    axum::serve(listener, routes(app))
+        .with_graceful_shutdown(shutdown())
+        .await?;
     Ok(())
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("cannot register SIGTERM handler");
+        tokio::select! {
+            _ = term.recv() => (),
+            _ = tokio::signal::ctrl_c() => (),
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+
+    tokio::spawn(async {
+        tokio::time::sleep(Duration::from_secs(65)).await;
+        eprintln!("Shutdown deadline exceeded");
+        std::process::exit(1);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    fn app() -> App {
+        use ring::aead::{AES_256_GCM, LessSafeKey, UnboundKey};
+        App {
+            pool: PgPool::connect_lazy("postgres://localhost/nexus_test").unwrap(),
+            origin: "http://localhost".into(),
+            local: true,
+            demo: true,
+            site: "Test".into(),
+            oidc: None,
+            key: Arc::new(LessSafeKey::new(
+                UnboundKey::new(&AES_256_GCM, &[0; 32]).unwrap(),
+            )),
+        }
+    }
+
+    #[tokio::test]
+    async fn post_requires_origin_marker_and_json() {
+        let router = routes(app());
+        for (origin, marker, status) in [
+            ("https://example.test", true, StatusCode::FORBIDDEN),
+            ("http://localhost", false, StatusCode::FORBIDDEN),
+            ("http://localhost", true, StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        ] {
+            let mut req = Request::post("/auth/operator")
+                .header(header::HOST, "localhost")
+                .header(header::ORIGIN, origin);
+            if marker {
+                req = req.header("x-nexus-request", "1");
+            }
+            let res = router
+                .clone()
+                .oneshot(req.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(res.status(), status);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slow_requests_return_a_bounded_uncached_error() {
+        let router = Router::new()
+            .route("/health", get(std::future::pending::<()>))
+            .layer(middleware::from_fn_with_state(app(), guard));
+        let start = tokio::time::Instant::now();
+        let res = router
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(start.elapsed(), Duration::from_secs(3));
+    }
 }

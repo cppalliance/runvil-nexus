@@ -1,12 +1,12 @@
 import { icon } from "./icons";
-import type { Inbox } from "./invitations";
+import type { Inbox } from "./api";
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const names = { ses: "Amazon SES", gmail: "Gmail", custom: "Other SMTP" };
 type Provider = keyof typeof names;
 
-export function senderCard(inbox: Inbox, demo: boolean) {
+export function senderCard(inbox: Inbox, demo: boolean): string {
   if (demo)
     return `<section class="panel block"><h2>Invitation email</h2><p>Local test mode creates preview links only. Set up a sender on the real installation.</p></section>`;
   return `<section class="panel block"><h2>Invitation email</h2>
@@ -67,7 +67,7 @@ export function setupMail(
   suggestion: string,
   save: (data: unknown) => Promise<void>,
   done: () => Promise<void>,
-) {
+): void {
   if (key !== "ses" && key !== "gmail" && key !== "custom") return;
   const provider: Provider = key;
   const gmail = provider === "gmail",
@@ -142,7 +142,8 @@ export function setupMail(
         message.textContent =
           "SMTP credentials imported. Check your sender and region.";
       } catch (e) {
-        message.textContent = (e as Error).message;
+        message.textContent =
+          e instanceof Error ? e.message : "Sender setup failed.";
       } finally {
         file.value = "";
       }
@@ -173,7 +174,8 @@ export function setupMail(
     try {
       await save(data);
     } catch (e) {
-      message.textContent = (e as Error).message;
+      message.textContent =
+        e instanceof Error ? e.message : "Sender setup failed.";
       submit.disabled = close.disabled = false;
       return;
     }
