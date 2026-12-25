@@ -27,7 +27,8 @@ function versioned(name, data) {
   write(key, data);
   return root + key;
 }
-let css = text("docs/guide.css");
+const vinnie = readFileSync("docs/vinnie.png");
+let css = text("docs/guide.css").replace("url(vinnie.png)", `url(${versioned("vinnie.png", vinnie)})`);
 const fonts = new Map();
 for (const [font, style] of [
   ["inter", "normal"],
@@ -80,7 +81,15 @@ const arrows = {
 };
 const icon = (k) =>
   `<svg aria-hidden="true" class="icon ${k}" viewBox="0 0 24 24"><path d="${arrows[k]}"/></svg>`;
-const dimensions = new Map();
+// Portrait slots in the original illustration coordinates, including repeated header avatars.
+const portraits = {
+  "information-model": [[1242, 484, 132, 142], [1620, 150, 79, 79]],
+  "learning-from-transcripts": [[123, 580, 160, 158]],
+  "research-and-review": [[255, 410, 100, 90], [1555, 130, 71, 65]],
+  "research-in-context": [[193, 341, 62, 62]],
+  "tools-and-experiments": [[772, 525, 76, 75]],
+};
+const illustrations = new Map();
 for (const key of [
   "overview",
   "team",
@@ -88,11 +97,27 @@ for (const key of [
 ]) {
   const file = "images/" + key + ".jpg";
   const data = readFileSync("../design/" + file);
-  dimensions.set(key, imageSize(data));
-  write(file, data);
+  const { width, height } = imageSize(data);
+  const slots = portraits[key];
+  const path = slots ? `images/${key}.svg` : file;
+  illustrations.set(key, { width, height, url: root + path });
+  if (!slots) {
+    write(file, data);
+    continue;
+  }
+  write(path, `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+    <defs>
+      <clipPath id="rounded" clipPathUnits="objectBoundingBox"><rect width="1" height="1" rx=".14"/></clipPath>
+      <image id="vinnie" width="80" height="80" clip-path="url(#rounded)" href="data:image/png;base64,${vinnie.toString("base64")}"/>
+    </defs>
+    <image width="${width}" height="${height}" href="data:image/jpeg;base64,${data.toString("base64")}"/>
+    ${slots.map(([x, y, w, h]) => `<use href="#vinnie" transform="translate(${x} ${y}) scale(${w / 80} ${h / 80})"/>`).join("\n")}
+  </svg>`);
 }
-const photo = (key, alt, attr = "") =>
-  `<img width="${dimensions.get(key).width}" height="${dimensions.get(key).height}" src="${root}images/${key}.jpg" alt="${esc(alt)}" ${attr}>`;
+function photo(key, alt, attr = "") {
+  const { width, height, url } = illustrations.get(key);
+  return `<img width="${width}" height="${height}" src="${url}" alt="${esc(alt)}" ${attr}>`;
+}
 const files = new Set(
   readdirSync("../design").filter((name) => name.endsWith(".md")),
 );
@@ -248,7 +273,7 @@ function chapterPage(c, i) {
  <main id="main" class="article">
  <div class="meta"><a href="/docs/#chapters">${groups[c.group]}</a><span>/</span> Chapter ${c.n}<span>·</span>${c.minutes} min read</div>
  <h1>${esc(c.title)}</h1><p class="lead">${esc(c.lead)}</p>
- <a class="plate" href="/docs/images/${c.picture}.jpg" aria-label="Enlarge illustration">${photo(c.picture, c.alt, 'fetchpriority="high"')}${icon("open")}</a>
+ <a class="plate" href="${illustrations.get(c.picture).url}" aria-label="Enlarge illustration">${photo(c.picture, c.alt, 'fetchpriority="high"')}${icon("open")}</a>
  <div class="prose">${prose}</div>
  <nav class="pager" aria-label="Continue reading">${step(chapters[i - 1], true)}${step(chapters[i + 1], false)}</nav>
  </main>
@@ -307,6 +332,8 @@ const types = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css",
   ".js": "text/javascript",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
   ".jpg": "image/jpeg",
   ".json": "application/json",
   ".woff2": "font/woff2",

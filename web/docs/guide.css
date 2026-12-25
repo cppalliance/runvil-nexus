@@ -769,6 +769,9 @@ td:first-child {
   background: url(/docs/images/team.jpg) no-repeat 0 0/200% 200%;
   box-shadow: 0 0 0 1px #aaa4 inset;
 }
+.vinnie {
+  background: url(vinnie.png) center / cover no-repeat;
+}
 .michael {
   background-position: 100% 0;
 }
