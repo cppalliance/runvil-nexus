@@ -156,8 +156,8 @@ async fn sender(conn: &mut PgConnection, app: &App, h: &HeaderMap) -> Result<(i3
 pub(crate) async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let mut conn = app.pool.acquire().await?;
     let (actor, admin) = sender(&mut conn, &app, &h).await?;
-    let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',i.id,'email',i.email,'sender',u.name,'created',i.created,'expires',i.expires,'status',i.status,'finished',i.finished,'failure',CASE WHEN i.status='failed' AND i.failure IS NULL THEN 'Mail submission interrupted.' ELSE i.failure END)
-        FROM invitation_status i JOIN users u ON u.id=i.sender
+    let rows:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',i.id,'email',i.email,'sender',coalesce(u.name,'Deleted account'),'created',i.created,'expires',i.expires,'status',i.status,'finished',i.finished,'failure',CASE WHEN i.status='failed' AND i.failure IS NULL THEN 'Mail submission interrupted.' ELSE i.failure END)
+        FROM invitation_status i LEFT JOIN users u ON u.id=i.sender
         WHERE dismissed IS NULL AND ($1 OR sender=$2) ORDER BY i.id DESC")
         .bind(admin).bind(actor).fetch_all(&mut *conn).await?;
     let blob: Option<Vec<u8>> = sqlx::query_scalar("SELECT mail FROM installation")

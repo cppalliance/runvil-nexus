@@ -765,7 +765,7 @@ td:first-child {
   width: 44px;
   height: 44px;
   flex: none;
-  border-radius: 20%;
+  border-radius: 23%;
   background: url(/docs/images/team.jpg) no-repeat 0 0/200% 200%;
   box-shadow: 0 0 0 1px #aaa4 inset;
 }

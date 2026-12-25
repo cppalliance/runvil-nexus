@@ -348,6 +348,7 @@ fn resolve(
 }
 #[derive(Deserialize)]
 pub(crate) struct Intent {
+    transfer: Option<users::Pending>,
     invite: Option<String>,
     link: bool,
 }
@@ -370,6 +371,25 @@ pub(crate) async fn start(
     let direct = app.oidc.is_none();
     if intent.link && intent.invite.is_some() {
         return Err(Error::bad("Sign in separately to accept an invitation."));
+    }
+    if let Some(source) = &intent.transfer {
+        if !intent.link || app.demo {
+            return Err(Error::denied(
+                "Transfer requires an administrator and a real provider.",
+            ));
+        }
+        let admin = admin(&app, &h).await?;
+        let eligible: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM users u JOIN identities i ON i.user_id=u.id
+             WHERE u.id=$1 AND u.revision=$2 AND u.status='pending' AND NOT u.admin
+             AND i.provider=$3 AND NOT EXISTS (SELECT FROM identities WHERE user_id=$4 AND provider=$3))")
+            .bind(source.id).bind(source.revision).bind(&provider).bind(admin)
+            .fetch_one(&app.pool).await?;
+        if !eligible {
+            return Err(Error::bad(
+                "Request changed or provider already connected. Refresh People.",
+            ));
+        }
     }
     let linked = if intent.link {
         if app.demo {
@@ -442,8 +462,10 @@ pub(crate) async fn start(
     sqlx::query("DELETE FROM attempts WHERE expires<=now()")
         .execute(&app.pool)
         .await?;
-    sqlx::query("INSERT INTO attempts(state_hash,browser_hash,provider,nonce,verifier,link_session,generation,invitation) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)")
-        .bind(hash(&state)).bind(hash(&browser)).bind(provider).bind(nonce).bind(verifier.secret()).bind(linked).bind(generation).bind(intent.invite.as_deref().map(hash)).execute(&app.pool).await?;
+    sqlx::query("INSERT INTO attempts(state_hash,browser_hash,provider,nonce,verifier,link_session,generation,invitation,transfer_user,transfer_revision) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+        .bind(hash(&state)).bind(hash(&browser)).bind(provider).bind(nonce).bind(verifier.secret()).bind(linked).bind(generation).bind(intent.invite.as_deref().map(hash))
+        .bind(intent.transfer.as_ref().map(|s| s.id))
+        .bind(intent.transfer.as_ref().map(|s| s.revision)).execute(&app.pool).await?;
     Ok((
         [(header::SET_COOKIE, cookie(&app, "attempt", &browser, 600))],
         Json(json!({"url":url.to_string()})),
@@ -508,7 +530,7 @@ async fn exchange(app: &App, h: &HeaderMap, q: Callback, path: Option<String>) -
 
     let attempt: Attempt = sqlx::query_as(
         "DELETE FROM attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires>now()
-         RETURNING provider,nonce,verifier,link_session,generation,invitation",
+         RETURNING provider,nonce,verifier,link_session,generation,invitation,transfer_user,transfer_revision",
     )
     .bind(hash(&q.state.ok_or_else(fail)?))
     .bind(digest(app, h, "attempt"))
@@ -534,6 +556,8 @@ struct Attempt {
     link_session: Option<Vec<u8>>,
     generation: i64,
     invitation: Option<Vec<u8>>,
+    transfer_user: Option<i32>,
+    transfer_revision: Option<i64>,
 }
 async fn finish_exchange(
     app: &App,
@@ -549,6 +573,8 @@ async fn finish_exchange(
         link_session: link,
         generation: version,
         invitation: invite,
+        transfer_user,
+        transfer_revision,
     } = attempt;
     let fail = || Error::denied("Login failed.");
     let code = code.ok_or_else(fail)?;
@@ -664,6 +690,19 @@ async fn finish_exchange(
             .await?;
     if !allowed {
         return Err(fail());
+    }
+    if let Some(id) = transfer_user {
+        let source = users::Pending {
+            id,
+            revision: transfer_revision.ok_or_else(fail)?,
+        };
+        users::transfer(&mut tx, source, link.as_deref().ok_or_else(fail)?, &p).await?;
+        tx.commit().await?;
+        return Ok((
+            AppendHeaders([(header::SET_COOKIE, cookie(app, "attempt", "", 0))]),
+            Redirect::to("/account?transferred=1"),
+        )
+            .into_response());
     }
     session(app, h, tx, p, link, invite).await
 }

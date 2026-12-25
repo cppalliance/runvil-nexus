@@ -1,3 +1,5 @@
+import { workspace, inWorkspace } from "./workspace";
+let current: ReturnType<typeof workspace> | undefined;
 import {
   api,
   type Account,
@@ -223,6 +225,22 @@ const actions: Record<string, string> = {
   revoke: "Revoke operator access for",
   restore: "Restore for review",
 };
+function transferButtons(u: Person): string {
+  const admin = session.user;
+  if (!admin?.admin || session.demo || u.status !== "pending") return "";
+  return (u.providers ?? [])
+    .filter(
+      (k) =>
+        choices.includes(k) &&
+        session.available.includes(k) &&
+        !admin.providers.includes(k),
+    )
+    .map(
+      (k) =>
+        `<button class="secondary" data-transfer="${esc(k)}" data-id="${u.id}">Transfer ${label(k)} login</button>`,
+    )
+    .join("");
+}
 function rows() {
   const admin = session.user!.admin;
   const visible = people.filter(
@@ -255,7 +273,7 @@ function rows() {
       ${admin && !u.admin && u.status === "active" ? `<label class="check role"><input type="checkbox" data-role="${u.id}" aria-label="Operator for ${esc(u.name)}" ${u.operator ? "checked" : ""}> Operator</label>` : ""}`
           : ""
       }</div>
-      <div class="flex wrap end">${buttons.map((a) => `<button class="${a === "approve" ? "primary" : a === "disable" || a === "reject" ? "danger" : "secondary"}" data-action="${a}" data-id="${u.id}" aria-label="${actions[a]} ${esc(u.name)}">${icon(a === "approve" ? "check" : a === "restore" ? "restore" : "close")}${actions[a]}</button>`).join("")}</div>
+      <div class="flex wrap end">${u.status === "active" && u.id !== session.user?.id ? `<a data-nav="inbox/${u.id}" href="/inbox/${u.id}" class="secondary">Message</a>` : ""}${buttons.map((a) => `<button class="${a === "approve" ? "primary" : a === "disable" || a === "reject" ? "danger" : "secondary"}" data-action="${a}" data-id="${u.id}" aria-label="${actions[a]} ${esc(u.name)}">${icon(a === "approve" ? "check" : a === "restore" ? "restore" : "close")}${actions[a]}</button>`).join("")}${transferButtons(u)}</div>
     </article>`;
       })
       .join("") || '<div class="empty">No people match this view.</div>';
@@ -306,7 +324,18 @@ function adminPage() {
      ${settings.events.map((a) => `<div class="event"><time>${esc(new Date(a.date).toLocaleString())}</time><b>${esc(a.actor)}</b><span>${esc(a.action)} · ${esc(a.detail)}</span></div>`).join("")}
     </section>`;
 }
+async function navigate(target: string, push = true) {
+  if (current && !(await current.leave())) return;
+  const path = target === "home" ? "/" : "/" + target;
+  if (push) history.pushState({}, "", path);
+  page = target;
+  await reload();
+  app.querySelector("main")?.focus();
+}
 function draw() {
+  if (current && notice.querySelector("button")) notice.hidden = true;
+  current?.dispose();
+  current = undefined;
   const p = session.user;
   const active = p?.status === "active" && invite === null && token === null;
   const pending =
@@ -317,7 +346,7 @@ function draw() {
   <button id="refresh" class="secondary">${icon("refresh")} Check access</button></section>${account(p)}</main>`
       : "";
   const nav = active
-    ? `<nav>${["people", ...(p.operator || p.admin ? ["invitations"] : []), "account", ...(p.admin ? ["admin"] : [])].map((k) => `<a data-nav="${k}" href="/${k}" aria-current="${page === k ? "page" : "false"}">${icon(k)}${k === "invitations" ? "Invites" : k === "admin" ? "Admin" : k === "account" ? "Account" : "People"}${k === "people" && p.admin ? `<span class="count" id="pending-count" aria-live="polite">${session.review?.pending || ""}</span>` : ""}</a>`).join("")}</nav>`
+    ? `<nav>${["home", "inbox", "people", ...(p.operator || p.admin ? ["invitations"] : []), "account", ...(p.admin ? ["admin"] : [])].map((k) => `<a data-nav="${k}" href="/${k === "home" ? "" : k}" aria-current="${page === k || (k === "inbox" && page.startsWith("inbox/")) ? "page" : "false"}">${icon(k)}${k === "home" ? "Home" : k === "inbox" ? 'Inbox <span class="count" id="unread"></span>' : k === "invitations" ? "Invites" : k === "admin" ? "Admin" : k === "account" ? "Account" : "People"}${k === "people" && p.admin ? `<span class="count" id="pending-count" aria-live="polite">${session.review?.pending || ""}</span>` : ""}</a>`).join("")}<small id="live-status"></small></nav>`
     : "";
   app.innerHTML =
     brand() +
@@ -326,7 +355,8 @@ function draw() {
       ? signIn()
       : !active
         ? pending
-        : `<main tabindex="-1" class="content">${session.demo ? '<div class="demo">Local testing · Test identities are simulated. Use sample data only.</div>' : ""}${page === "invitations" ? invitations(inbox, p.admin, session.demo, session.configured || session.demo) : page === "admin" ? adminPage() : page === "account" ? account(p) : directory(p)}</main>`);
+        : `<main tabindex="-1" class="content">${session.demo ? '<div class="demo">Local testing · Test identities are simulated. Use sample data only.</div>' : ""}${page === "invitations" ? invitations(inbox, p.admin, session.demo, session.configured || session.demo) : page === "admin" ? adminPage() : page === "account" ? account(p) : inWorkspace(page) ? '<div id="workspace">Loading workspace…</div>' : directory(p)}</main>`);
+  if (active) current = workspace(page, p.id, avatar, notify, navigate);
   if (document.querySelector("#list")) {
     rows();
     const query = el<HTMLInputElement>("#query");
@@ -352,11 +382,12 @@ async function reload() {
   if (!signedIn)
     page = invite !== null || (!p && page === "join" && !token) ? "join" : "";
   else if (
-    !["account", "people", "admin", "invitations"].includes(page) ||
+    (!inWorkspace(page) &&
+      !["account", "people", "admin", "invitations"].includes(page)) ||
     (page === "invitations" && !p.admin && !p.operator) ||
     (page === "admin" && !p.admin)
   )
-    page = p.admin ? "people" : "account";
+    page = "home";
   if (page === "invitations" || page === "admin") {
     const received = await api.inbox();
     if (generation !== epoch) return;
@@ -371,8 +402,8 @@ async function reload() {
     people = directory;
     if (config) settings = config;
   }
-  if (location.pathname !== "/" + page)
-    history.replaceState({}, "", "/" + page);
+  const path = page === "home" ? "/" : "/" + page;
+  if (location.pathname !== path) history.replaceState({}, "", path);
   draw();
 }
 function ask(title: string, message: string, action: string): Promise<boolean> {
@@ -501,20 +532,18 @@ async function act(b: HTMLButtonElement | HTMLAnchorElement) {
     );
   } else if (b.id === "refresh") await reload();
   else if (b.id === "out" || b.hasAttribute("data-logout")) {
+    if (current && !(await current.leave())) return;
     token = null;
     await save("/auth/logout", {}, "Signed out of Nexus.");
   } else if (b.id === "claim") {
     await api.post("/auth/operator", { token });
     token = null;
-    page = "people";
+    page = "home";
     await reload();
   } else if (d.nav) {
     filter = d.pending ? "pending" : "all";
     search = "";
-    history.pushState({}, "", "/" + d.nav);
-    page = d.nav;
-    await reload();
-    app.querySelector("main")?.focus();
+    await navigate(d.nav);
   } else if (d.setup) {
     const k = d.setup,
       name = names[k],
@@ -600,6 +629,26 @@ async function act(b: HTMLButtonElement | HTMLAnchorElement) {
       el<HTMLInputElement>("#join-url").select();
       notify("Copy the selected registration link.");
     }
+  } else if (d.transfer) {
+    const u = people.find((p) => p.id === Number(d.id));
+    const provider = d.transfer;
+    if (!u?.revision || !u.providers?.includes(provider))
+      throw Error("Refresh People and try again.");
+    const name = names[provider];
+    if (
+      await ask(
+        `Transfer ${name} login to administrator?`,
+        `Only continue if this is your own ${name} account. Sign in with the login used by ${u.name} (#${u.id}). It will grant full administrator access. Pending sessions will end. ${u.providers.length === 1 ? "The pending profile will be deleted." : "Other logins will remain pending."} Your administrator profile stays unchanged.`,
+        `Verify with ${name}`,
+      )
+    ) {
+      const result = await api.login(provider, {
+        link: true,
+        invite: null,
+        transfer: { id: u.id, revision: u.revision },
+      });
+      location.assign(result.url);
+    }
   } else if (d.action) {
     await decide(d.action, Number(d.id));
   } else if (b.id === "reset-photo" || b.id === "initials") {
@@ -611,8 +660,44 @@ async function act(b: HTMLButtonElement | HTMLAnchorElement) {
     el<HTMLInputElement>("#image").value = "";
   }
 }
+async function decline(u: Person): Promise<void> {
+  dialog.innerHTML = `<form method="dialog">
+    <h2 id="confirm-title">Decline ${esc(u.name)}?</h2>
+    <p>${esc(u.email || "Account #" + u.id)} · Both options end all sessions and record the decision in Recent activity.</p>
+    <label class="policy"><input type="radio" name="decision" value="reject" checked>
+      <span><b>Keep blocked</b><small>Keep a tombstone and block these logins until you restore the account for review.</small></span></label>
+    <label class="policy"><input type="radio" name="decision" value="reject_delete">
+      <span><b>Delete permanently</b><small>Erase the profile and release all linked logins. They can register again under current rules. This cannot be undone.</small></span></label>
+    <div class="flex end actions"><button autofocus value="cancel">Cancel</button><button class="danger secondary" value="yes">Decline and block</button></div>
+  </form>`;
+  const form = dialog.querySelector("form")!;
+  const submit = form.querySelector<HTMLButtonElement>('button[value="yes"]')!;
+  const deleting = () =>
+    form.querySelector<HTMLInputElement>('[value="reject_delete"]')!.checked;
+  form.onchange = () => {
+    submit.textContent = deleting()
+      ? "Decline and delete"
+      : "Decline and block";
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  await new Promise<void>((resolve) => {
+    dialog.onclose = () => resolve();
+  });
+  if (dialog.returnValue !== "yes") return;
+  const erase = deleting();
+  await save(
+    "/api/v1/admin/users/" + u.id,
+    { action: erase ? "reject_delete" : "reject", revision: u.revision },
+    erase
+      ? "Request declined and account deleted."
+      : "Request declined and login blocked.",
+  );
+}
+
 async function decide(action: string, id: number) {
   const u = people.find((p) => p.id === id);
+  if (u && action === "reject") return decline(u);
   const reason: Record<string, string> = {
     grant:
       "This member can invite people who will be approved after verifying the invited address. Only administrators manage accounts and settings.",
@@ -620,8 +705,6 @@ async function decide(action: string, id: number) {
       "This removes invitation permission and revokes their unused invitations.",
     disable:
       "All sessions will end. Linked logins will be blocked. The account record will remain.",
-    reject:
-      "This request will be declined and sign-in blocked until you restore the account.",
     approve: "This person will be able to see the member directory.",
     restore: "The account will be pending until you approve it.",
   };
@@ -649,7 +732,6 @@ async function decide(action: string, id: number) {
             revoke: "Operator revoked",
             approve: "Approved",
             disable: "Access removed",
-            reject: "Declined",
             restore: "Returned to pending",
           } as Record<string, string>
         )[action],
@@ -806,8 +888,19 @@ app.addEventListener("change", (e) => {
   }, input.form?.querySelector("button.primary"));
 });
 window.addEventListener("popstate", () => {
-  page = location.pathname.slice(1);
-  void run(reload);
+  void run(async () => {
+    const previous = page;
+    try {
+      await navigate(location.pathname.slice(1) || "home", false);
+    } finally {
+      if (page === previous)
+        history.replaceState(
+          {},
+          "",
+          previous === "home" ? "/" : "/" + previous,
+        );
+    }
+  });
 });
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
@@ -886,7 +979,15 @@ window.addEventListener("hashchange", () => {
 void run(reload);
 if (initial.searchParams.get("created") === "github")
   notify("GitHub credentials saved. Choose Connect to link your account.");
-if (failure)
+if (initial.searchParams.get("transferred") === "1")
+  notify(
+    "Login transferred. You can now sign in as administrator with that provider.",
+  );
+if (failure === "transfer")
+  notify(
+    "Transfer failed. Sign in again as administrator and verify the exact pending login.",
+  );
+else if (failure)
   notify(
     failure === "closed"
       ? "Registration is invitation only. Ask an operator for a link."
@@ -905,6 +1006,6 @@ if (failure)
                   : failure === "disabled"
                     ? "This account was decommissioned."
                     : failure === "linked"
-                      ? "This login is already in use. Accounts were left unchanged."
+                      ? "Login already in use. For your own pending request, use Transfer login in People."
                       : "Sign-in was canceled or could not be verified.",
   );

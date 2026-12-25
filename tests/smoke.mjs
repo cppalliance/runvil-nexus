@@ -1,4 +1,5 @@
 // Run from the repository root with Node 22+ and Docker Compose.
+import { workspaceChecks } from "./workspace.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -158,6 +159,24 @@ try {
       status,
     );
   await change(owner.id, "disable", 400);
+  await change(owner.id, "reject_delete", 400);
+  const disposable = await register("disposable@example.test");
+  const pending = await me(disposable);
+  const beforeDelete = await record(pending.id);
+  await request(admin + "/users/" + pending.id, disposable,
+    {action: "reject_delete", revision: beforeDelete.revision}, 403);
+  await change(pending.id, "reject_delete", 400, beforeDelete.revision - 1);
+  await change(pending.id, "reject_delete");
+  assert.equal(await me(disposable), null);
+  assert.equal(await record(pending.id), undefined);
+  const deleted = (await request(admin, op)).events[0];
+  assert.equal(deleted.action, "Declined (deleted, no tombstone)");
+  assert.equal(deleted.actor, owner.name);
+  assert.ok(deleted.detail.includes("(#" + pending.id + ")"));
+  const fresh = await me(await register("disposable@example.test"));
+  assert.notEqual(fresh.id, pending.id);
+  assert.equal(fresh.status, "pending");
+  await change(fresh.id, "reject_delete");
   const policy = (kind, value, enabled, status = 200) =>
     request(admin, op, { kind, value, enabled }, status);
   await policy("domain", "*.org", true, 400);
@@ -205,6 +224,7 @@ try {
   await change(id, "disable", 400);
   await change(id, "approve");
   await change(id, "reject", 400);
+  await change(id, "reject_delete", 400);
   assert.equal((await request("/api/v1/me", op)).review.pending, 0);
   assert.equal((await me(guest)).status, "active");
   const configPath = admin + "/providers/";
@@ -262,6 +282,7 @@ try {
   await request("/auth/login/github", guest, { link: true }, 403);
   const begin = async (key) =>
     new URL((await request("/auth/login/" + key, op, { link: true })).url);
+  await request("/auth/login/github", op, {link:true, transfer:{id,revision:1}},403);
   const github = await begin("github");
   assert.equal(github.origin, "https://github.com");
   assert.equal(
@@ -295,6 +316,7 @@ try {
   const member = await register("member@CPPAlliance.org");
   assert.equal((await me(member)).status, "active");
   await checkPhoto(member);
+  await workspaceChecks(origin,[guest,id],[member,(await me(member)).id],[op,owner.id]);
   await request(
     admin + "/users/" + id,
     member,
@@ -311,6 +333,7 @@ try {
   const subId = (await me(sub)).id;
   await change(subId, "reject");
   assert.equal((await record(subId)).admission, "Declined");
+  assert.equal((await request(admin, op)).events[0].action, "Declined (tombstoned)");
   await register("new@sub.cppalliance.org", true, 403);
   await change(subId, "restore");
   await change(subId, "reject");
@@ -563,6 +586,18 @@ try {
   );
   await policy("registration", "review", true);
   await policy("registration", "unknown", true, 400);
+  // A restored applicant can have both sent and accepted invitations.
+  const former = await use("former@test.org", await issue("former@test.org"));
+  const formerId = (await me(former)).id;
+  await change(formerId, "grant");
+  await issue("former-guest@test.org", former);
+  await change(formerId, "disable");
+  await change(formerId, "restore");
+  await change(formerId, "reject_delete");
+  assert.equal(await record(formerId), undefined);
+  assert.equal((await inventory())[0].sender, "Deleted account");
+  assert.equal((await inventory())[0].status, "revoked");
+  assert.equal((await inventory())[1].status, "accepted");
   await manage("dismiss", firstInvite.id);
   const replaced = await issue("duplicate@test.org");
   const replacement = await issue("duplicate@test.org");

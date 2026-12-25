@@ -107,14 +107,28 @@ export type Settings = v.InferOutput<typeof settings>;
 export type Inbox = v.InferOutput<typeof inbox>;
 export type Manual = v.InferOutput<typeof manual>;
 
-async function request(path: string, data?: unknown): Promise<unknown> {
+export class RequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+async function request(
+  path: string,
+  data?: unknown,
+  member?: number,
+): Promise<unknown> {
+  const headers = member ? { "X-Nexus-Member": String(member) } : undefined;
   const r = await fetch(
     path,
     data === undefined
-      ? { cache: "no-store" }
+      ? { cache: "no-store", headers }
       : {
           method: "POST",
           headers: {
+            ...headers,
             "X-Nexus-Request": "1",
             "Content-Type": "application/json",
           },
@@ -127,7 +141,8 @@ async function request(path: string, data?: unknown): Promise<unknown> {
     ? await r.json()
     : null;
   if (!r.ok)
-    throw new Error(
+    throw new RequestError(
+      r.status,
       v.is(v.object({ error: text }), response)
         ? response.error
         : "Request failed. Refresh and try again.",
@@ -135,12 +150,13 @@ async function request(path: string, data?: unknown): Promise<unknown> {
   return response;
 }
 
-async function read<S extends v.GenericSchema>(
+export async function read<S extends v.GenericSchema>(
   schema: S,
   path: string,
   data?: unknown,
+  member?: number,
 ): Promise<v.InferOutput<S>> {
-  const result = v.safeParse(schema, await request(path, data));
+  const result = v.safeParse(schema, await request(path, data, member));
   if (!result.success)
     throw Error("Unexpected server response. Refresh and try again.");
   return result.output;
@@ -156,8 +172,14 @@ export const api = {
   inbox: () => read(inbox, "/api/v1/invitations"),
   invite: (data: { email: string; manual: boolean }) =>
     read(issued, "/api/v1/invitations", data),
-  login: (provider: string, data: { link: boolean; invite: string | null }) =>
-    read(redirect, "/auth/login/" + provider, data),
+  login: (
+    provider: string,
+    data: {
+      link: boolean;
+      invite: string | null;
+      transfer?: { id: number; revision: number };
+    },
+  ) => read(redirect, "/auth/login/" + provider, data),
   manifest: () => read(manifest, "/api/v1/admin/github-manifest", {}),
   async post(path: string, data: unknown): Promise<void> {
     await request(path, data);

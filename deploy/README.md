@@ -18,7 +18,7 @@ Use a host key verified against the Lightsail control plane. Copy the seven file
 
 Check the HTTP redirect and public certificate. Confirm `https://PUBLIC_IPV4/health` returns `ok` and `/api/v1/me` reports `demo=false` and `local=false`. Verify `/auth/local` is inaccessible and anonymous visitors cannot access the directory or administration API. Once the certificate validates, `.\deploy\publish.ps1 -Address PUBLIC_IPV4 -OpenAdmin` opens the private operator link in your browser.
 
-From the host, run `sudo sh -c 'cd /opt/runvil-nexus && docker compose exec -T nexus nexus admin-link'` in a private terminal. Open the one-time link. Configure real provider registrations and approval rules in Admin. The [operator guide](../README.md) covers those steps. Never import local test identities. Test an ordinary signup and revocation before inviting members.
+From the host, run `sudo sh -c 'cd /opt/runvil-nexus && docker compose exec -T nexus nexus admin-link'` in a private terminal. Open the one-time link. Configure real provider registrations and approval rules in Admin. The [operator guide](../INSTALL.md) covers those steps. Never import local test identities. Test an ordinary signup and revocation before inviting members.
 
 To move to a custom hostname later, first verify its A record points to the server. Back up `/opt/runvil-nexus/.env` and update `NEXUS_DOMAIN` there. Run the installer with the new hostname, then update provider callbacks and obtain a fresh console link. The installer chooses the proxy configuration for each address type.
 

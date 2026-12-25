@@ -286,7 +286,7 @@ pub(crate) async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Jso
     let domains: Vec<String> = sqlx::query_scalar("SELECT name FROM domains ORDER BY name")
         .fetch_all(&app.pool)
         .await?;
-    let events:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('actor',u.name,'action',a.operation,'detail',a.detail,'date',a.happened) FROM audit a LEFT JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 100").fetch_all(&app.pool).await?;
+    let events:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('actor',coalesce(u.name,'Deleted account'),'action',a.operation,'detail',a.detail,'date',a.happened) FROM audit a LEFT JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 100").fetch_all(&app.pool).await?;
     let registered: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM providers WHERE credentials IS NOT NULL ORDER BY name",
     )
@@ -378,6 +378,94 @@ pub(crate) async fn policy(
 }
 
 #[derive(Deserialize)]
+pub(crate) struct Pending {
+    pub(crate) id: i32,
+    pub(crate) revision: i64,
+}
+
+async fn remove_pending(conn: &mut PgConnection, id: i32) -> Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE user_id=$1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM identities WHERE user_id=$1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    let removed = sqlx::query("DELETE FROM users WHERE id=$1 AND NOT admin AND status='pending'")
+        .bind(id)
+        .execute(conn)
+        .await?;
+    if removed.rows_affected() != 1 {
+        return Err(Error::bad(
+            "Request changed. Refresh People and review again.",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) async fn transfer(
+    conn: &mut PgConnection,
+    source: Pending,
+    session: &[u8],
+    profile: &Profile,
+) -> Result<()> {
+    let denied = || Error::login("transfer", "Login transfer could not be verified.");
+    let admin: i32 = sqlx::query_scalar(
+        "SELECT u.id FROM users u JOIN sessions s ON s.user_id=u.id
+         WHERE u.admin AND u.status='active' AND s.digest=$1 AND s.expires>now()
+         AND s.created>now()-interval '10 minutes' FOR UPDATE OF s",
+    )
+    .bind(session)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(denied)?;
+    // Only the exact provider identity proven by this callback can move. Never match email.
+    let name: String = sqlx::query_scalar(
+        "UPDATE identities i SET user_id=$1 FROM users u
+         WHERE i.user_id=u.id AND u.id=$2 AND u.revision=$3 AND u.status='pending' AND NOT u.admin
+         AND i.issuer=$4 AND i.subject=$5 AND i.provider=$6
+         AND NOT EXISTS (SELECT FROM identities WHERE user_id=$1 AND provider=$6)
+         RETURNING u.name",
+    )
+    .bind(admin)
+    .bind(source.id)
+    .bind(source.revision)
+    .bind(&profile.issuer)
+    .bind(&profile.subject)
+    .bind(&profile.provider)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(denied)?;
+    let remaining = sqlx::query(
+        "UPDATE users SET revision=DEFAULT WHERE id=$1
+        AND EXISTS (SELECT FROM identities WHERE user_id=$1)",
+    )
+    .bind(source.id)
+    .execute(&mut *conn)
+    .await?;
+    if remaining.rows_affected() == 0 {
+        remove_pending(conn, source.id).await?;
+    } else {
+        sqlx::query("DELETE FROM sessions WHERE user_id=$1")
+            .bind(source.id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    sqlx::query("UPDATE users SET revision=DEFAULT WHERE id=$1")
+        .bind(admin)
+        .execute(&mut *conn)
+        .await?;
+    audit(
+        conn,
+        Some(admin),
+        "Transferred login to administrator",
+        &format!("{} from {name} (#{})", profile.provider, source.id),
+    )
+    .await
+}
+
+#[derive(Deserialize)]
 pub(crate) struct Action {
     action: String,
     revision: i64,
@@ -395,6 +483,7 @@ pub(crate) async fn change(
         "approve" => ("pending", "active", "Approved"),
         "disable" => ("active", "disabled", "Decommissioned"),
         "reject" => ("pending", "disabled", "Declined"),
+        "reject_delete" => ("pending", "pending", "Declined"),
         "restore" => ("disabled", "pending", "Restored for review"),
         _ => return Err(Error::bad("Unknown action.")),
     };
@@ -418,17 +507,30 @@ pub(crate) async fn change(
     .ok_or(Error::bad(
         "Account changed or protected. Refresh People and review again.",
     ))?;
-    if target == "disabled" || body.action == "revoke" {
+    let delete = body.action == "reject_delete";
+    if target == "disabled" || delete || body.action == "revoke" {
         sqlx::query("UPDATE invitations SET state='revoked',finished=now() WHERE (sender=$1 OR ($2 AND email=(SELECT lower(email) FROM users WHERE id=$1 AND verified))) AND state IN ('manual','sent','sending') AND expires>now()")
-            .bind(id).bind(target=="disabled").execute(&mut *tx).await?;
+            .bind(id).bind(target=="disabled" || delete).execute(&mut *tx).await?;
     }
-    if target == "disabled" {
+    if delete {
+        remove_pending(&mut tx, id).await?;
+        // Review polling uses max(revision), which may otherwise miss a deleted row.
+        sqlx::query("UPDATE users SET revision=DEFAULT WHERE id=$1")
+            .bind(actor)
+            .execute(&mut *tx)
+            .await?;
+    } else if target == "disabled" {
         sqlx::query("DELETE FROM sessions WHERE user_id=$1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
     }
-    audit(&mut tx, Some(actor), reason, &format!("{name} (#{id})")).await?;
+    let operation = match body.action.as_str() {
+        "reject" => "Declined (tombstoned)",
+        "reject_delete" => "Declined (deleted, no tombstone)",
+        _ => reason,
+    };
+    audit(&mut tx, Some(actor), operation, &format!("{name} (#{id})")).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -500,6 +602,88 @@ pub(crate) async fn profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    #[ignore = "requires a migrated disposable PostgreSQL database at NEXUS_TEST_DATABASE"]
+    async fn transfer_requires_recent_admin_and_exact_pending_identity() -> Result<()> {
+        let pool = PgPool::connect(
+            &std::env::var("NEXUS_TEST_DATABASE").expect("set NEXUS_TEST_DATABASE"),
+        )
+        .await?;
+        let mut tx = pool.begin().await?;
+        lock(&mut tx).await?;
+        let admin: i32 = sqlx::query_scalar("SELECT id FROM users WHERE admin")
+            .fetch_one(&mut *tx)
+            .await?;
+        let (id, revision): (i32,i64) = sqlx::query_as(
+            "INSERT INTO users(name,status,admission) VALUES ('Applicant','pending','Test') RETURNING id,revision")
+            .fetch_one(&mut *tx).await?;
+        let mut profile = Profile {
+            issuer: "https://github.com".into(),
+            provider: "github".into(),
+            subject: "123".into(),
+            name: "Applicant".into(),
+            email: Some("owner@example.test".into()),
+            verified: true,
+            picture: None,
+        };
+        add_identity(&mut tx, id, &profile).await?;
+        sqlx::query(
+            "INSERT INTO sessions(digest,user_id,created) VALUES
+            ('owner',$1,now()),('applicant',$2,now()),('old',$1,now()-interval '11 minutes')",
+        )
+        .bind(admin)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        let source = || Pending { id, revision };
+        for invalid in [b"applicant".as_slice(), b"old", b"unknown"] {
+            assert!(
+                transfer(&mut tx, source(), invalid, &profile)
+                    .await
+                    .is_err()
+            );
+        }
+        profile.subject = "456".into();
+        assert!(
+            transfer(&mut tx, source(), b"owner", &profile)
+                .await
+                .is_err()
+        );
+        profile.subject = "123".into();
+        assert!(
+            transfer(
+                &mut tx,
+                Pending {
+                    id,
+                    revision: revision + 1
+                },
+                b"owner",
+                &profile
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            admit(&mut tx, &profile, Some(b"owner"), false, false)
+                .await
+                .is_err()
+        );
+        transfer(&mut tx, source(), b"owner", &profile).await?;
+        assert_eq!(admit(&mut tx, &profile, None, false, false).await?, admin);
+        assert!(
+            transfer(&mut tx, source(), b"owner", &profile)
+                .await
+                .is_err()
+        );
+        let complete: bool = sqlx::query_scalar("SELECT NOT EXISTS (SELECT FROM users WHERE id=$1)
+           AND NOT EXISTS (SELECT FROM sessions WHERE user_id=$1)
+           AND EXISTS (SELECT FROM audit WHERE actor=$2 AND operation='Transferred login to administrator')")
+           .bind(id).bind(admin).fetch_one(&mut *tx).await?;
+        assert!(complete);
+        tx.rollback().await?;
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "requires a migrated disposable PostgreSQL database at NEXUS_TEST_DATABASE"]
     async fn link_operator_photo() {

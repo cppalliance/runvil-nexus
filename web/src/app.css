@@ -678,6 +678,9 @@ dialog p {
   gap: 10px;
   cursor: pointer;
 }
+#confirm .policy + .policy {
+  margin-top: 16px;
+}
 .policy input {
   width: 16px;
   height: 16px;

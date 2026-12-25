@@ -3,6 +3,7 @@ mod invitations;
 mod providers;
 mod social;
 mod users;
+mod workspace;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -17,6 +18,7 @@ use std::{env, sync::Arc, time::Duration};
 
 #[derive(Clone)]
 struct App {
+    live: workspace::Presence,
     pool: PgPool,
     site: String,
     origin: String,
@@ -130,15 +132,31 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    headers.insert("content-security-policy",HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self' https://github.com; img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com https://*.fbcdn.net https://*.fbsbx.com https://*.gravatar.com https://*.auth0.com https://*.live.com"));
+    headers
+        .entry("content-security-policy")
+        .or_insert_with(|| policy(""));
     res
+}
+fn policy(styles: &str) -> HeaderValue {
+    HeaderValue::from_str(&format!("default-src 'self'; {styles}frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self' https://github.com; img-src 'self' data: https://avatars.githubusercontent.com https://*.googleusercontent.com https://*.fbcdn.net https://*.fbsbx.com https://*.gravatar.com https://*.auth0.com https://*.live.com")).expect("generated CSP")
 }
 async fn health(State(app): State<App>) -> Result<&'static str> {
     sqlx::query("SELECT 1").execute(&app.pool).await?;
     Ok("ok")
 }
-async fn index(State(app): State<App>) -> Html<String> {
-    Html(include_str!("../web/dist/index.html").replace("@@ORIGIN@@", &app.origin))
+async fn index(State(app): State<App>) -> Response {
+    let nonce = auth::secret();
+    let mut page = Html(
+        include_str!("../web/dist/index.html")
+            .replace("@@ORIGIN@@", &app.origin)
+            .replace("@@STYLE@@", &nonce),
+    )
+    .into_response();
+    page.headers_mut().insert(
+        "content-security-policy",
+        policy(&format!("style-src 'self' 'nonce-{nonce}'; ")),
+    );
+    page
 }
 // Generated from the design Markdown and local assets. No runtime file access.
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist/docs.rs"));
@@ -188,6 +206,28 @@ fn routes(app: App) -> Router {
         )
         .route("/docs/", get(docs))
         .route("/docs/{*path}", get(docs))
+        .route("/file/{id}", get(index))
+        .route("/review/{id}", get(index))
+        .route("/inbox", get(index))
+        .route("/inbox/{id}", get(index))
+        .route(
+            "/workspace.jpg",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "image/jpeg")],
+                    include_bytes!("../web/dist/workspace.jpg").as_slice(),
+                )
+            }),
+        )
+        .route(
+            "/editor-v1.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../web/dist/editor.js"),
+                )
+            }),
+        )
         .route("/join", get(index))
         .route("/people", get(index))
         .route("/account", get(index))
@@ -246,6 +286,7 @@ fn routes(app: App) -> Router {
             get(auth::apple_callback).post(auth::apple_post),
         )
         .route("/auth/logout", post(auth::logout))
+        .nest("/api/v1", workspace::routes())
         .layer(DefaultBodyLimit::max(100_000))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
@@ -296,6 +337,7 @@ async fn main() -> anyhow::Result<()> {
         "Test and real accounts require separate databases. Start a fresh Compose project when changing modes."
     );
     let app = App {
+        live: Default::default(),
         key: Arc::new(providers::load_key()?),
         pool,
         site: env::var("NEXUS_SITE").unwrap_or_else(|_| "Runvil Nexus".into()),
@@ -347,6 +389,7 @@ mod tests {
     fn app() -> App {
         use ring::aead::{AES_256_GCM, LessSafeKey, UnboundKey};
         App {
+            live: Default::default(),
             pool: PgPool::connect_lazy("postgres://localhost/nexus_test").unwrap(),
             origin: "http://localhost".into(),
             local: true,

@@ -12,6 +12,8 @@ export const logos: Record<string, string> = {
 };
 export function icon(id: string): string {
   const paths: Record<string, string> = {
+    home:"M3 11L12 3L21 11V21H15V14H9V21H3Z",
+    inbox:"M3 5H21V19H3Z M3 6L12 13L21 6",
     people:
       "M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M17 4a3.5 3.5 0 0 1 0 7m1 4q3 1 3 4v2",
     admin: "M12 2 3 5v6q0 7 9 11 9-4 9-11V5ZM8 12l3 3 5-6",

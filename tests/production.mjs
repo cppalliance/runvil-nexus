@@ -1,7 +1,7 @@
 // Exercise the release bundle behind Caddy without publishing ports or using ACME.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import assert from "node:assert/strict";
 
@@ -38,6 +38,15 @@ try {
   }
   assert.ok(me && !me.demo && !me.local && !me.claimed && !me.configured);
   assert.equal(check("http://nexus:8080/health"),"ok");
+  // A release built with different line endings will block the next SQLx migration.
+  const applied = compose("exec", "-T", "db", "psql", "-U", "nexus", "-Atc",
+    "SELECT version, encode(checksum,'hex') FROM _sqlx_migrations WHERE success ORDER BY version");
+  const expected = readdirSync("migrations").filter(name => name.endsWith(".sql")).sort().map(name => {
+    const sql = readFileSync("migrations/" + name, "utf8");
+    assert.ok(!sql.includes("\r"), name + " must use LF");
+    return Number(name.split("_")[0]) + "|" + createHash("sha384").update(sql).digest("hex");
+  });
+  assert.deepEqual(applied.split(/\r?\n/), expected);
   assert.match(compose("exec","-T","nexus","nexus","admin-link").split("#")[0],/^https:\/\/nexus\.example\.test\/$/);
   console.log("Release verified with a clean database, HTTPS, no published test ports and local identities disabled.");
 } finally { compose("down","--volumes"); }

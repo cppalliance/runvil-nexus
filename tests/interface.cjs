@@ -59,6 +59,7 @@ async function test(path, user, exercise) {
     runScripts: "outside-only",
   });
   const q = (s) => w.document.querySelector(s);
+  w.WebSocket=class {close(){}};
   w.matchMedia = () => ({ matches: false });
   w.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -70,6 +71,7 @@ async function test(path, user, exercise) {
   w.fetch = async (path, opt) => {
     const data = opt?.body ? JSON.parse(opt.body) : undefined;
     if (data !== undefined) calls.push([path, data]);
+    if(path==="/api/v1/home")return Response.json({people:[],files:[],shares:[],threads:[]});
     if (path === "/api/v1/me") return Response.json({ ...state, user });
     if (path === "/api/v1/admin/mail") {
       if (data?.password === "invalid")
@@ -143,6 +145,29 @@ async function test(path, user, exercise) {
     assert.equal(q("nav a[data-nav=invitations]").pathname, "/invitations");
     assert(q("[data-action=reject] svg"));
     assert(q("#list").textContent.includes("<Applicant>"));
+    q("[data-action=reject]").click();
+    assert(q('[value="reject"]').checked);
+    await confirm();
+    assert.deepEqual(calls.at(-1)[1], { action: "reject", revision: 42 });
+    q("[data-action=reject]").click();
+    q('[value="reject_delete"]').click();
+    assert.equal(q('#confirm [value="yes"]').textContent, "Decline and delete");
+    await confirm();
+    assert.deepEqual(calls.at(-1)[1], {
+      action: "reject_delete",
+      revision: 42,
+    });
+    q("[data-transfer=github]").click();
+    assert.match(q("#confirm").textContent, /full administrator access/);
+    await confirm();
+    assert.deepEqual(calls.at(-1), [
+      "/auth/login/github",
+      {
+        link: true,
+        invite: null,
+        transfer: { id: 2, revision: 42 },
+      },
+    ]);
     q("[data-action=approve]").click();
     await confirm();
     assert.deepEqual(calls.at(-1), [
@@ -150,6 +175,7 @@ async function test(path, user, exercise) {
       { action: "approve", revision: 42 },
     ]);
     assert(q("[data-action=disable]"));
+    assert(!q("[data-transfer]"));
     q("[data-role]").click();
     await confirm();
     assert.equal(calls.at(-1)[1].action, "grant");

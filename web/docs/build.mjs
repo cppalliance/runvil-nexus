@@ -45,7 +45,8 @@ for (const [font, style] of [
   copy(font + "-license.txt", base + "LICENSE");
 }
 const shell = text("src/shell.css");
-writeFileSync("dist/app.css", text("src/app.css") + "\n" + shell);
+writeFileSync("dist/workspace.jpg", readFileSync("../design/images/overview.jpg"));
+writeFileSync("dist/app.css", text("src/app.css") + "\n" + text("src/workspace.css") + "\n" + shell);
 const stylesheet = versioned("guide.css", css + "\n" + shell);
 const script = versioned("guide.js", text("docs/guide.js"));
 const preloads = (cls) =>
