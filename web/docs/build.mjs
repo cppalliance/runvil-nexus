@@ -172,12 +172,48 @@ const header = `<header id="header"><div class="bar">
   <a class="launch" href="/">Open Nexus ${icon("out")}</a>
 </div></header>`;
 const find = `<dialog id="finder" aria-label="Search the guide"><div class="search-bar">${icon("search")}<input type="search" placeholder="Search the guide…" autocomplete="off" aria-label="Search chapters"><button class="square" data-close aria-label="Close">${icon("close")}</button></div><div id="results" aria-live="polite"></div></dialog>`;
-const page = (title, description, content, cls) => `<!doctype html>
+// The same binary can run on localhost, an IP address or a custom domain.
+function metadata(title, description, path) {
+  const image = "@@ORIGIN@@/social-preview.jpg";
+  const alt = "Runvil’s running anvil racing toward a futuristic city at sunrise.";
+  return `<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="@@ORIGIN@@${path}">
+<link rel="icon" href="/favicon.ico?v=2" type="image/x-icon">
+${[16, 32, 48].map(n => `<link rel="icon" type="image/png" sizes="${n}x${n}" href="/favicon-${n}.png?v=2">`).join("\n")}
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="application-name" content="Runvil Nexus">
+<meta name="apple-mobile-web-app-title" content="Nexus">
+<meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fffefa" media="(prefers-color-scheme: light)">
+<meta property="og:site_name" content="Runvil Nexus">
+<meta property="og:type" content="${path.startsWith("/docs/") && path !== "/docs/" ? "article" : "website"}">
+<meta property="og:url" content="@@ORIGIN@@${path}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:image" content="${image}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${alt}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(description)}">
+<meta name="twitter:image" content="${image}">
+<meta name="twitter:image:alt" content="${alt}">`;
+}
+
+writeFileSync("dist/index.html", text("src/index.html").replace("<!-- nexus-metadata -->", metadata(
+  "Runvil Nexus",
+  "Meet your team, manage access and explore how developers share research and review each other’s agent conversations.",
+  "/",
+)));
+
+const page = (title, description, content, cls, path = root) => `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light"><title>${esc(title)} · Runvil Nexus</title>
-<meta name="description" content="${esc(description)}">
-<link rel="icon" href="data:,">
+${metadata(title + " · Runvil Nexus", description, path)}
 ${preloads(cls)}
 <link rel="stylesheet" href="${stylesheet}">
 <script src="${script}"></script>
@@ -282,6 +318,7 @@ function chapterPage(c, i) {
  <dialog id="contents" aria-label="Guide navigation"><button class="square" data-close aria-label="Close">${icon("close")}</button><div></div></dialog>
  <dialog id="enlarge" aria-label="Full illustration"><button class="square" data-close aria-label="Close">${icon("close")}</button></dialog>`,
     "reader",
+    c.path,
   );
 }
 const card = (c) => `<a class="card" href="${c.path}" data-group="${c.group}">
@@ -333,19 +370,31 @@ const types = {
   ".css": "text/css",
   ".js": "text/javascript",
   ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".json": "application/json",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
 };
+mkdirSync("dist/branding", { recursive: true });
+const branding = readdirSync("docs/branding").sort().map(file => {
+  const mime = types[extname(file)];
+  if (!mime) throw Error("Unknown branding asset: " + file);
+  writeFileSync("dist/branding/" + file, readFileSync("docs/branding/" + file));
+  return `("/${file}", "${mime}", include_bytes!("branding/${file}")),`;
+});
 const routes = [...assets].map(
   ([key, file]) =>
     `"${key}" => ("${types[extname(file)]}", include_bytes!("docs/${file}").as_slice()),`,
 );
 writeFileSync(
   "dist/docs.rs",
-  `fn doc_asset(path: &str) -> Option<(&'static str,&'static [u8])> {
+  `const BRANDING: &[(&str, &str, &[u8])] = &[
+  ${branding.join("\n  ")}
+];
+fn doc_asset(path: &str) -> Option<(&'static str,&'static [u8])> {
  Some(match path {
   ${routes.join("\n  ")}
   _ => return None,

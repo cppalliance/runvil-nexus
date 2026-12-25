@@ -137,15 +137,19 @@ async fn health(State(app): State<App>) -> Result<&'static str> {
     sqlx::query("SELECT 1").execute(&app.pool).await?;
     Ok("ok")
 }
-async fn index() -> Html<&'static str> {
-    Html(include_str!("../web/src/index.html"))
+async fn index(State(app): State<App>) -> Html<String> {
+    Html(include_str!("../web/dist/index.html").replace("@@ORIGIN@@", &app.origin))
 }
 // Generated from the design Markdown and local assets. No runtime file access.
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/web/dist/docs.rs"));
 
-async fn docs(uri: axum::http::Uri) -> Response {
+async fn docs(State(app): State<App>, uri: axum::http::Uri) -> Response {
     let path = uri.path().strip_prefix("/docs/").unwrap_or("");
     if let Some((mime, bytes)) = doc_asset(path) {
+        if mime.starts_with("text/html") {
+            let html = std::str::from_utf8(bytes).expect("guide pages are generated as UTF-8");
+            return Html(html.replace("@@ORIGIN@@", &app.origin)).into_response();
+        }
         let mut response = ([(header::CONTENT_TYPE, mime)], bytes).into_response();
         if path.starts_with("static/") {
             response.headers_mut().insert(
@@ -161,7 +165,22 @@ async fn docs(uri: axum::http::Uri) -> Response {
     }
 }
 fn routes(app: App) -> Router {
-    Router::new()
+    let mut router = Router::new();
+    for &(path, mime, bytes) in BRANDING {
+        router = router.route(
+            path,
+            get(move || async move {
+                (
+                    [
+                        (header::CONTENT_TYPE, mime),
+                        (header::CACHE_CONTROL, "public, max-age=3600"),
+                    ],
+                    bytes,
+                )
+            }),
+        );
+    }
+    router
         .route("/", get(index))
         .route(
             "/docs",

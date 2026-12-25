@@ -79,7 +79,20 @@ try {
   await ready();
   const chapter = await fetch(origin + "/docs/workshop/");
   assert.equal(chapter.headers.get("cache-control"), "no-store");
-  const assets = [...(await chapter.text()).matchAll(/(?:href|src)="(\/docs\/static\/[^"]+)"/g)];
+  const article = await chapter.text();
+  for (const [path, html] of [["/", await (await fetch(origin)).text()], ["/docs/workshop/", article]]) {
+    assert.ok(html.includes(`property="og:url" content="${origin}${path}"`));
+    assert.ok(html.includes(`property="og:image" content="${origin}/social-preview.jpg"`));
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+    assert.ok(!html.includes("@@ORIGIN@@"));
+  }
+  const webManifest = await (await fetch(origin + "/site.webmanifest")).json();
+  for (const path of ["/favicon.ico", "/apple-touch-icon.png", "/social-preview.jpg", ...webManifest.icons.map(icon => icon.src)]) {
+    const response = await fetch(origin + path, { method: "HEAD" });
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get("content-type"), /^image\//);
+  }
+  const assets = [...article.matchAll(/(?:href|src)="(\/docs\/static\/[^"]+)"/g)];
   assert.equal(assets.length, 4); // Two fonts, the stylesheet and the script.
   for (const [, path] of assets) {
     const res = await fetch(origin + path, { method: "HEAD" });
