@@ -1,0 +1,336 @@
+use crate::{App, Error, Result, auth};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::HeaderMap,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, PgPool};
+
+pub struct Profile {
+    pub issuer: String,
+    pub subject: String,
+    pub provider: String,
+    pub name: String,
+    pub email: Option<String>,
+    pub verified: bool,
+    pub picture: Option<String>,
+}
+
+pub async fn audit(
+    conn: &mut PgConnection,
+    actor: Option<i32>,
+    operation: &str,
+    detail: &str,
+) -> Result<()> {
+    sqlx::query("INSERT INTO audit (actor,operation,detail) VALUES ($1,$2,$3)")
+        .bind(actor)
+        .bind(operation)
+        .bind(detail)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+fn domain(s: &str) -> Option<String> {
+    let s = s.trim().to_ascii_lowercase();
+    (s.len() <= 253
+        && s.contains('.')
+        && s.split('.').all(|part| {
+            !part.is_empty()
+                && part.len() <= 63
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        }))
+    .then_some(s)
+}
+
+fn verified_domain(p: &Profile) -> Option<String> {
+    let (user, host) = p.email.as_deref()?.split_once('@')?;
+    if !p.verified || user.is_empty() || host != host.trim() || user.contains(char::is_whitespace) {
+        return None;
+    }
+    domain(host)
+}
+
+// Serialize admission decisions, link operations and administrator actions.
+// No network calls to external services while this lock is held.
+pub async fn lock(conn: &mut PgConnection) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(730881)")
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+pub async fn claimed(pool: &PgPool) -> Result<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE admin)")
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+pub async fn admit(conn: &mut PgConnection, p: &Profile, link: Option<&[u8]>) -> Result<i32> {
+    let operator = p.issuer == "operator";
+    if !operator
+        && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users WHERE admin)")
+            .fetch_one(&mut *conn)
+            .await?
+    {
+        return Err(Error::denied("The operator must finish setup first."));
+    }
+    let existing:Option<(i32,String)>=sqlx::query_as("SELECT u.id,u.status FROM identities i JOIN users u ON u.id=i.user_id WHERE issuer=$1 AND subject=$2")
+        .bind(&p.issuer).bind(&p.subject).fetch_optional(&mut *conn).await?;
+    if let Some(session) = link {
+        let id:i32=sqlx::query_scalar("SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.digest=$1 AND expires>now() AND s.created>now()-interval '10 minutes' AND u.status='active'")
+            .bind(session).fetch_optional(&mut *conn).await?.ok_or(Error::denied("Sign in again to connect a provider."))?;
+        if existing.is_some() {
+            return Err(Error::denied(
+                "That login is already registered. Accounts were left unchanged.",
+            ));
+        }
+        add_identity(conn, id, p).await?;
+        sqlx::query("UPDATE users SET picture=coalesce(picture,$2), email=coalesce(email,$3), verified=CASE WHEN email IS NULL THEN $4 ELSE verified END WHERE id=$1")
+            .bind(id).bind(&p.picture).bind(&p.email).bind(p.verified).execute(&mut *conn).await?;
+        audit(conn, Some(id), "Connected login", &p.provider).await?;
+        return Ok(id);
+    }
+    if let Some((id, state)) = existing {
+        if state == "disabled" {
+            return Err(Error::denied("This account has been decommissioned."));
+        }
+        sqlx::query("UPDATE users SET last_seen=now(), picture=coalesce($2,picture) WHERE id=$1")
+            .bind(id)
+            .bind(&p.picture)
+            .execute(&mut *conn)
+            .await?;
+        return Ok(id);
+    }
+    // A new login claiming an address already seen here needs manual review,
+    // even when the original account is decommissioned.
+    let matched: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM domains WHERE name=$1)
+        AND NOT EXISTS(SELECT 1 FROM users WHERE verified AND lower(email)=lower($2))",
+    )
+    .bind(verified_domain(p))
+    .bind(&p.email)
+    .fetch_one(&mut *conn)
+    .await?;
+    let (status, why) = if operator {
+        ("active", "Server operator")
+    } else if matched {
+        ("active", "Verified domain")
+    } else {
+        ("pending", "Awaiting approval")
+    };
+    let id:i32=sqlx::query_scalar("INSERT INTO users(name,email,verified,picture,admin,status,admission) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id")
+        .bind(&p.name).bind(&p.email).bind(p.verified).bind(&p.picture).bind(operator).bind(status).bind(why)
+        .fetch_one(&mut *conn).await?;
+    add_identity(conn, id, p).await?;
+    audit(conn, Some(id), "Registered", why).await?;
+    Ok(id)
+}
+
+async fn add_identity(conn: &mut PgConnection, id: i32, p: &Profile) -> Result<()> {
+    let n=sqlx::query("INSERT INTO identities(user_id,issuer,subject,provider) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+        .bind(id).bind(&p.issuer).bind(&p.subject).bind(&p.provider).execute(conn).await?.rows_affected();
+    if n == 0 {
+        return Err(Error::denied("That provider is already connected."));
+    }
+    Ok(())
+}
+
+pub async fn me(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let providers: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM providers WHERE enabled ORDER BY name")
+            .fetch_all(&app.pool)
+            .await?;
+    let current:Option<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'verified',u.verified,'avatar',coalesce(u.avatar,u.picture),'admin',u.admin,'status',u.status,'providers',ARRAY(SELECT provider FROM identities WHERE user_id=u.id ORDER BY provider)) FROM users u JOIN sessions s ON u.id=s.user_id WHERE s.digest=$1 AND s.expires>now() AND u.status<>'disabled'")
+        .bind(auth::sid(&app,&h)).fetch_optional(&app.pool).await?;
+    Ok(Json(
+        json!({"site":app.site,"local":app.local,"claimed":claimed(&app.pool).await?,
+        "demo":app.demo,"configured":app.oidc.is_some(),"providers":providers,"user":current}),
+    ))
+}
+
+pub async fn directory(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let (_, admin) = auth::active(&app, &h).await?;
+    let people:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('id',u.id,'name',u.name,'avatar',coalesce(u.avatar,u.picture),'admin',u.admin,'status',u.status,'joined',u.joined) ||
+        CASE WHEN $1 THEN jsonb_build_object('email',u.email,'verified',u.verified,'admission',u.admission,'seen',u.last_seen,'providers',ARRAY(SELECT provider FROM identities WHERE user_id=u.id ORDER BY provider)) ELSE '{}'::jsonb END
+        FROM users u WHERE $1 OR status='active' ORDER BY (status='pending') DESC, joined DESC")
+        .bind(admin).fetch_all(&app.pool).await?;
+    Ok(Json(json!(people)))
+}
+
+pub async fn settings(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    auth::admin(&app, &h).await?;
+    let domains: Vec<String> = sqlx::query_scalar("SELECT name FROM domains ORDER BY name")
+        .fetch_all(&app.pool)
+        .await?;
+    let events:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('actor',u.name,'action',a.operation,'detail',a.detail,'date',a.happened) FROM audit a LEFT JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 100").fetch_all(&app.pool).await?;
+    Ok(Json(
+        json!({"domains":domains,"events":events,"origin":app.origin,"version":env!("CARGO_PKG_VERSION")}),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct Policy {
+    kind: String,
+    value: String,
+    enabled: bool,
+}
+pub async fn policy(State(app): State<App>, h: HeaderMap, Json(input): Json<Policy>) -> Result<()> {
+    let actor = auth::admin(&app, &h).await?;
+    let mut tx = app.pool.begin().await?;
+    lock(&mut tx).await?;
+    let (label, value) = match input.kind.as_str() {
+        "domain" => {
+            let value = domain(&input.value).ok_or(Error::bad(
+                "Enter a complete domain, such as cppalliance.org.",
+            ))?;
+            let q = if input.enabled {
+                "INSERT INTO domains VALUES ($1) ON CONFLICT DO NOTHING"
+            } else {
+                "DELETE FROM domains WHERE name=$1"
+            };
+            sqlx::query(q).bind(&value).execute(&mut *tx).await?;
+            (
+                if input.enabled {
+                    "Allowed domain"
+                } else {
+                    "Removed domain"
+                },
+                value,
+            )
+        }
+        "provider" => {
+            if sqlx::query("UPDATE providers SET enabled=$2 WHERE name=$1")
+                .bind(&input.value)
+                .bind(input.enabled)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                != 1
+            {
+                return Err(Error::bad("Unknown provider."));
+            }
+            (
+                if input.enabled {
+                    "Enabled login"
+                } else {
+                    "Disabled login"
+                },
+                input.value,
+            )
+        }
+        _ => return Err(Error::bad("Unknown setting.")),
+    };
+    audit(&mut tx, Some(actor), label, &value).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct Action {
+    action: String,
+}
+pub async fn change(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i32>,
+    Json(body): Json<Action>,
+) -> Result<()> {
+    let actor = auth::admin(&app, &h).await?;
+    let (allowed, target, reason) = match body.action.as_str() {
+        "approve" => ("pending", "active", "Approved"),
+        "disable" => ("active", "disabled", "Decommissioned"),
+        "reject" => ("pending", "disabled", "Declined"),
+        "restore" => ("disabled", "pending", "Restored for review"),
+        _ => return Err(Error::bad("Unknown action.")),
+    };
+    let mut tx = app.pool.begin().await?;
+    lock(&mut tx).await?;
+    let name:String=sqlx::query_scalar("UPDATE users SET status=$1,admission=$2 WHERE id=$3 AND NOT admin AND status=$4 RETURNING name")
+        .bind(target).bind(reason).bind(id).bind(allowed).fetch_optional(&mut *tx).await?.ok_or(Error::bad("Account changed or protected. Reload the directory."))?;
+    if target == "disabled" {
+        sqlx::query("DELETE FROM sessions WHERE user_id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    audit(&mut tx, Some(actor), reason, &format!("{name} (#{id})")).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct Update {
+    name: String,
+    avatar: Option<String>,
+}
+pub async fn profile(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(input): Json<Update>,
+) -> Result<()> {
+    let (id, _) = auth::active(&app, &h).await?;
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return Err(Error::bad("Choose a name of 1 to 80 characters."));
+    }
+    let avatar = input.avatar;
+    if let Some(data) = avatar.as_ref().filter(|s| !s.is_empty()) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let bytes = data
+            .strip_prefix("data:image/jpeg;base64,")
+            .and_then(|s| STANDARD.decode(s).ok())
+            .ok_or(Error::bad("Invalid picture."))?;
+        if bytes.len() > 65_536
+            || !bytes.starts_with(&[255, 216, 255])
+            || !bytes.ends_with(&[255, 217])
+        {
+            return Err(Error::bad("Invalid picture size or format."));
+        }
+        let mut decoder = jpeg_decoder::Decoder::new(bytes.as_slice());
+        decoder.set_max_decoding_buffer_size(192 * 192 * 4);
+        decoder
+            .read_info()
+            .map_err(|_| Error::bad("Invalid picture."))?;
+        if !decoder
+            .info()
+            .is_some_and(|i| i.width == 192 && i.height == 192)
+        {
+            return Err(Error::bad("Expected a 192 by 192 pixel photo."));
+        }
+        decoder
+            .decode()
+            .map_err(|_| Error::bad("Invalid picture."))?;
+    }
+    sqlx::query("UPDATE users SET name=$1,avatar=CASE WHEN $2='' THEN NULL ELSE coalesce($2,avatar) END WHERE id=$3 AND status='active'")
+        .bind(name).bind(avatar).bind(id).execute(&app.pool).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn domain_matching() {
+        assert_eq!(
+            domain(" CPPAlliance.org ").as_deref(),
+            Some("cppalliance.org")
+        );
+        for s in [
+            "*.com",
+            "a@b.org",
+            "test",
+            "test..com",
+            "-example.org",
+            "x.com.",
+        ] {
+            assert!(domain(s).is_none())
+        }
+    }
+}

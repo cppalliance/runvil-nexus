@@ -1,0 +1,11 @@
+{
+  "name": "runvil-nexus-web",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/app.ts --bundle --minify --target=es2022 --outfile=dist/app.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0",
+    "typescript": "^5.9.3"
+  }
+}

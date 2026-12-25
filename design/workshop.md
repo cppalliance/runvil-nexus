@@ -24,6 +24,8 @@ Vinnie can keep working immediately. Changes in the local buffer are private unt
 
 Michael opens the plan read-only. His avatar appears in the document header for the other participants. Alice joins. A small overlay can show who is looking at which revision, even while Vinnie has a newer draft open.
 
+**Avatars are always rounded rectangles, never circles.** This applies at every size in every client, including photos, initials, and placeholders.
+
 Presence lasts for the viewing session. A disconnected client eventually disappears. People viewing two revisions should be able to tell. An avatar means that a reader has the document open. It says nothing about how much they have read.
 
 Alice selects the declaration for a message block and comments. Vinnie sees the selection and a speech bubble inside the editor.

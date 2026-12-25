@@ -1,0 +1,16 @@
+**
+!Cargo.lock
+!Cargo.toml
+!src/
+!src/**
+!migrations/
+!migrations/**
+!web/
+!web/src/
+!web/src/**
+!web/hero.jpg
+web/node_modules/
+web/dist/
+!web/package.json
+!web/package-lock.json
+!web/tsconfig.json

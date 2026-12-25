@@ -1,0 +1,9 @@
+/target/
+/web/node_modules/
+/web/dist/
+/plans/mockups/nexus.html
+.env
+.env.*
+!.env.example
+.local/
+*.log
