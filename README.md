@@ -43,11 +43,17 @@ The administrator chooses a policy in **Admin → Registration**. Changes affect
 
 | Policy | Who gets in |
 | --- | --- |
-| Review registrations (default) | Visitors can request access at `/join`. Only verified matches for an exact approved domain bypass the queue. |
+| Review registrations (default) | Visitors can request access at `/join`. Verified matches for an approved domain or subdomain rule bypass the queue. |
 | Invitation only | New accounts need an invitation. Existing members can still sign in. |
 | Automatic approval | Any new provider login can join, even if the service supplies no verified email. A repeated verified address still goes to review. |
 
 Use **People → Copy signup link** to share the public registration page. In **Pending**, confirm the identity before using **Approve** or **Decline**. Display names and uploaded photos are editable. People separates declined requests from removed members. Either can return to the review queue. Removal revokes sessions immediately and preserves the account history.
+
+### Manage approved domains
+
+Add one rule per entry under **Admin → Approved domains**. The rule `cppalliance.org` covers just that domain. The rule `*.cppalliance.org` covers every level below it, including `dev.cppalliance.org` and `docs.dev.cppalliance.org`. Add both rules to cover both. Only use a wildcard when you trust everyone who controls a subdomain. Public suffixes such as `*.co.uk` are rejected.
+
+Everyone still creates an account by signing in. Only a verified email qualifies. A repeated verified address goes to review. The most specific matching rule appears beside the new member. Rule changes leave existing accounts and pending decisions unchanged. Invitation-only mode pauses the rules.
 
 ### Invite a teammate
 
@@ -60,9 +66,15 @@ The database holds a digest for each invitation. Login attempts carry that diges
 
 ### Enable automatic mail
 
-On a real installation open **Invites → Set up automatic email**. Enter a sender, host, SMTP username and SMTP password. Select implicit TLS on 465 or required STARTTLS on 587. **Test and save** verifies the encrypted connection before saving credentials under the installation encryption key. Back up the key along with the database. The administrator can disconnect mail at any time.
+On a real installation open **Admin → Invitation email**. Choose a mailbox you control. The From address appears on invitations from all operators. A dedicated team address makes handover easier. The Google and GitHub sign-in connections have no permission to send invitations.
 
-For Amazon SES use SMTP credentials for the chosen region, a verified sender, and production access for arbitrary recipients. A successful submission means the mail service accepted the message. Later bounces and manual delivery are outside this log. SMTP errors, interrupted submissions, failed identity checks, expired invitations and successful acceptances remain visible until dismissal.
+- **Amazon SES** opens the verification, SMTP and production-access pages for the selected AWS region. Verify your address through the message from Amazon, or use an address on a verified domain. Create regional SMTP credentials in SES and import the downloaded CSV. Nexus reads the file in the browser and sends just the selected fields and settings to this installation. Keep the CSV private. AWS console passwords and API access keys cannot be used here. An SES sandbox account can send the test to its verified sender while still being unable to invite unverified recipients. Request production access in that region for general use.
+- **Gmail** fills in the host, port and username. Enable 2-Step Verification on a dedicated mailbox, create a Google app password and enter it in Nexus. The app password grants access to the account beyond sign-in. Some organizations disable this feature. Keep your normal Google password private.
+- **Other SMTP** uses the provider's server and credentials. Choose implicit TLS on 465 or required STARTTLS on 587.
+
+**Send test and save** submits one message to the sender address before storing the new credentials under the installation encryption key. A failed submission leaves the existing configuration in place. Check the inbox and spam folder. **Send test to sender** repeats the test. **Disconnect** forgets the credentials on this installation. Revoke unused credentials with the provider too. Back up the installation key along with the database.
+
+A successful submission means the mail service accepted the message. Later bounces and manual delivery are outside this log. SMTP errors, interrupted submissions, failed identity checks, expired invitations and successful acceptances remain visible until dismissal.
 
 ## Register sign-in providers for this Nexus
 

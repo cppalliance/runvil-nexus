@@ -47,6 +47,7 @@ import {
   type Issued,
 } from "./invitations";
 let inbox: Inbox;
+import { senderCard, setupMail } from "./mail";
 import { setup } from "./setup";
 import { icon, logos } from "./icons";
 
@@ -334,10 +335,12 @@ function adminPage() {
     </section>
     <section class="panel block"><h2>Approved domains</h2>
     ${session.registration !== "review" ? "<small>These rules apply in review mode only.</small>" : ""}
-    <p>New accounts with a verified address at an exact domain join immediately. Repeat addresses need review. Changes apply to future registrations.</p>
-    <form class="flex wrap" id="domain"><input class="grow" name="domain" required maxlength="253" placeholder="cppalliance.org" aria-label="Domain"><button class="primary">Add domain</button></form>
-    ${settings.domains.map((d) => `<div class="setting"><span class="mono">${esc(d)}</span><button class="danger" data-remove="${esc(d)}">Remove</button></div>`).join("") || "<small>No approved domains.</small>"}
+    <p>Everyone signs in to create an account. A verified email matching a rule skips review. Repeat addresses still need review.</p>
+    <p id="domain-help">Use <b class="mono">cppalliance.org</b> for that domain alone or <b class="mono">*.cppalliance.org</b> for all its subdomains. Add both to cover both.</p>
+    <form class="flex wrap" id="domain"><input class="grow" name="domain" required maxlength="253" placeholder="Domain or *.domain" aria-label="Domain or wildcard" aria-describedby="domain-help" autocapitalize="none" spellcheck="false"><button class="primary">Add domain</button></form>
+    ${settings.domains.map((d) => `<div class="setting"><div><b class="mono">${esc(d)}</b><small>${d.startsWith("*.") ? "Subdomains only · all levels" : "Exact domain only"}</small></div><button class="danger" aria-label="Remove ${esc(d)}" data-remove="${esc(d)}">Remove</button></div>`).join("") || "<small>No approved domains.</small>"}
     </section>
+    ${senderCard(inbox, session.demo)}
     <section class="panel block"><h2>Installation</h2><dl><dt>Address</dt><dd>${esc(settings.origin)}</dd><dt>Version</dt><dd>${esc(settings.version)}</dd><dt>Database</dt><dd class="ok">Connected</dd><dt>Registration</dt><dd>${session.demo ? "Local testing" : session.configured ? "External sign-in" : "Offline"}</dd></dl></section>
     </div><section class="panel block"><h2>Sign-in providers</h2><p>${settings.broker ? "These connections are managed by the configured broker." : session.demo ? "Each provider connects directly to this Nexus. In local test mode, only the administrator can link a real login." : "Register each service for this Nexus. Save the credentials here, then connect your own account."}</p>
       ${choices
@@ -474,6 +477,30 @@ async function act(b: HTMLButtonElement) {
     await reload();
     return;
   }
+  if (d.mail) {
+    const p = session.user!;
+    const suggestion =
+      p.verified && p.email && !p.email.endsWith("@users.noreply.github.com")
+        ? p.email
+        : "";
+    setupMail(
+      d.mail,
+      inbox,
+      suggestion,
+      (data) => api<void>("/api/v1/admin/mail", data),
+      () =>
+        run(async () => {
+          await reload();
+          notify("Sender saved. Check the From inbox for your test message.");
+        }),
+    );
+    return;
+  }
+  if (b.id === "test-mail") {
+    await api("/api/v1/admin/mail/test", {});
+    notify("Test submitted. Check the sender’s inbox.");
+    return;
+  }
   if (b.id === "disconnect-mail") {
     if (
       await ask(
@@ -592,7 +619,7 @@ async function act(b: HTMLButtonElement) {
     if (
       await ask(
         "Remove " + d.remove + "?",
-        "People already approved will keep their access. New registrations will need review.",
+        "Existing accounts keep their access. Future registrations will follow the remaining rules.",
         "Remove",
       )
     ) {
@@ -717,13 +744,6 @@ app.addEventListener("submit", (e) => {
             ? "Submitted to mail server."
             : "Submission failed. See invitation history.",
         );
-    } else if (f.id === "mail") {
-      const config = Object.fromEntries(values);
-      await save(
-        "/api/v1/admin/mail",
-        { ...config, port: Number(config.port) },
-        "Mail server verified and saved.",
-      );
     } else if (f.id === "registration") {
       const value = String(values.get("policy"));
       if (
@@ -741,10 +761,19 @@ app.addEventListener("submit", (e) => {
         );
     } else if (f.id === "domain") {
       const value = String(values.get("domain")).trim().toLowerCase();
+      if (settings.domains.includes(value))
+        throw new Error("That domain rule is already listed.");
+      const scope = value.startsWith("*.")
+        ? `All subdomains of ${value.slice(2)} at every level will qualify. The parent domain needs a separate rule.`
+        : "Only this exact domain will qualify. Subdomains need a separate rule.";
+      const effect =
+        session.registration === "review"
+          ? "This applies to new registrations with verified email addresses."
+          : "This rule will take effect in review mode.";
       if (
         await ask(
           "Approve new users at " + value + "?",
-          "Every verified account at this exact domain will gain access automatically. Include only domains you trust.",
+          scope + " " + effect,
           "Add domain",
         )
       ) {

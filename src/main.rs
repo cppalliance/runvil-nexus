@@ -139,6 +139,7 @@ fn routes(app: App) -> Router {
         )
         .route("/api/v1/invitations/manage", post(invitations::manage))
         .route("/api/v1/admin/mail", post(invitations::configure))
+        .route("/api/v1/admin/mail/test", post(invitations::test_saved))
         .route("/api/v1/admin", get(users::settings).post(users::policy))
         .route("/api/v1/admin/providers/{provider}", post(providers::save))
         .route("/api/v1/admin/github-manifest", post(providers::manifest))

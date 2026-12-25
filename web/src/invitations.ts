@@ -1,3 +1,4 @@
+import { senderCard } from "./mail";
 import { icon } from "./icons";
 export interface Invitation {
   id: number;
@@ -20,6 +21,7 @@ export interface Inbox {
   items: Invitation[];
   smtp: boolean;
   from?: string;
+  host?: string;
 }
 export interface Issued {
   id: number;
@@ -80,20 +82,8 @@ export function invitations(
  </form>
  <small>${demo ? "Local preview only. No email will be sent." : automatic ? "Submission means the mail server accepted the message. Inbox delivery is not confirmed." : "Open a prepared draft in your email app and press Send, or copy the private link. Nexus cannot track delivery from your email app."}</small>`
  }
- ${
-   admin && !demo
-     ? `<details><summary>${inbox.from ? "Sending from " + esc(inbox.from) : "Set up automatic email"}</summary>
- <p>Use your mail provider’s SMTP credentials. Nexus checks the encrypted connection before saving. For Amazon SES in Ohio use email-smtp.us-east-2.amazonaws.com and a verified sender.</p>
- <form id="mail" autocomplete="off">
- <label>Sender email<input type="email" required name="from" value="${esc(inbox.from || "")}"></label>
- <label>SMTP host<input name="host" required placeholder="smtp.example.org"></label>
- <label>Connection<select name="port"><option value="465">TLS · 465</option><option value="587">STARTTLS · 587</option></select></label>
- <label>SMTP username<input name="username" required></label>
- <label>SMTP password<input type="password" name="password" required autocomplete="new-password"></label>
- <div class="flex wrap"><button class="primary">Test and save</button>${inbox.smtp ? '<button class="danger" id="disconnect-mail" type="button">Disconnect</button>' : ""}</div></form></details>`
-     : ""
- }
  </section>
+ ${admin ? `<div class="history">` + senderCard(inbox, demo) + "</div>" : ""}
  <section class="panel history">
  <div class="tools"><h2>${admin ? "All invitations" : "Your invitations"}</h2>
  ${admin ? '<button class="danger" data-invite="clear">Clear all</button>' : ""}</div>

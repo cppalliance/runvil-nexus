@@ -38,6 +38,7 @@ const state = {
 };
 const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
 const calls = [];
+let savedSender;
 async function test(path, user, exercise) {
   const { window: w } = new JSDOM(html, {
     url: "https://nexus.example.test" + path,
@@ -56,16 +57,31 @@ async function test(path, user, exercise) {
     const data = opt?.body ? JSON.parse(opt.body) : undefined;
     if (data !== undefined) calls.push([path, data]);
     if (path === "/api/v1/me") return Response.json({ ...state, user });
+    if (path === "/api/v1/admin/mail") {
+      if (data?.password === "invalid")
+        return Response.json(
+          { error: "Authentication failed." },
+          { status: 400 },
+        );
+      savedSender = data;
+      return Response.json(null);
+    }
     if (path === "/api/v1/people") return Response.json([owner, applicant]);
     if (path === "/api/v1/admin")
       return Response.json({
         registered: ["github"],
-        domains: [],
+        domains: ["example.org", "*.example.org"],
         origin: w.location.origin,
         events: [],
       });
     if (path === "/api/v1/invitations") {
-      if (!data) return Response.json({ items, smtp: false });
+      if (!data)
+        return Response.json({
+          items,
+          smtp: !!savedSender,
+          from: savedSender?.from,
+          host: savedSender?.host,
+        });
       items.push({
         email: data.email,
         sender: owner.name,
@@ -133,6 +149,59 @@ async function test(path, user, exercise) {
     await wait();
     assert(q("[data-invite=clear]"));
     assert(q("[data-setup=github]"));
+    q("[data-mail=gmail]").click();
+    q("#mail [name=from]").value = "sender@example.org";
+    q("#mail [name=password]").value = "abcd efgh ijkl mnop";
+    q("#mail [type=submit]").click();
+    await wait();
+    assert.deepEqual(savedSender, {
+      from: "sender@example.org",
+      username: "sender@example.org",
+      host: "smtp.gmail.com",
+      port: 465,
+      password: "abcdefghijklmnop",
+    });
+    assert(q("#test-mail"));
+    q("[data-mail=ses]").click();
+    const csv = q("#smtp-csv");
+    let content = "Access key ID,Secret access key\nexample,wrong";
+    Object.defineProperty(csv, "files", {
+      value: [{ size: 90, text: async () => content }],
+    });
+    await csv.onchange();
+    assert.equal(q("#mail [name=password]").value, "");
+    content =
+      '\uFEFF"User name","SMTP user name","SMTP password"\r\n"fixture","AAAAAAAAAAAAAAAAAAAA","invalid"\r\n';
+    await csv.onchange();
+    assert.equal(q("#mail [name=username]").value, "AAAAAAAAAAAAAAAAAAAA");
+    assert(q("#aws-steps a").href.includes("us-east-2"));
+    q("#mail [type=submit]").click();
+    await wait();
+    assert.match(q("#mail [role=status]").textContent, /Authentication failed/);
+    assert.equal(savedSender.host, "smtp.gmail.com");
+    q("#mail [name=password]").value = "fixture";
+    q("#mail [type=submit]").click();
+    await wait();
+    assert.equal(savedSender.host, "email-smtp.us-east-2.amazonaws.com");
+    q("#test-mail").click();
+    await wait();
+    assert.equal(calls.at(-1)[0], "/api/v1/admin/mail/test");
+    q("#disconnect-mail").click();
+    await confirm();
+    assert.equal(savedSender, null);
+    assert(q('[data-remove="*.example.org"]'));
+    assert.match(q("#domain-help").textContent, /subdomains/);
+    q("#domain input").value = "*.CppAlliance.org";
+    q("#domain button").click();
+    assert.match(q("#confirm").textContent, /parent domain/);
+    await confirm();
+    assert.deepEqual(calls.at(-1), [
+      "/api/v1/admin",
+      { kind: "domain", value: "*.cppalliance.org", enabled: true },
+    ]);
+    q('[data-remove="*.example.org"]').click();
+    await confirm();
+    assert.equal(calls.at(-1)[1].enabled, false);
     q("#registration [value=closed]").click();
     q("#registration button").click();
     await confirm();
@@ -141,7 +210,9 @@ async function test(path, user, exercise) {
   await test("/invitations", { ...applicant, operator: true }, async (q) => {
     assert(q("#invite"));
     assert(
-      !q("[data-invite=dismiss]") && !q("#mail") && !q("[data-nav=admin]"),
+      !q("[data-invite=dismiss]") &&
+        !q("[data-mail]") &&
+        !q("[data-nav=admin]"),
     );
   });
   await test("/", { ...applicant, status: "pending" }, async (q) => {

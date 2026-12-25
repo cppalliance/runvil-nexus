@@ -342,6 +342,58 @@ try {
     ),
   );
   assert.equal((await request(directory, op)).length, 6);
+  for (const bad of [
+    "*.co.uk",
+    "*.github.io",
+    "dev.*.example.org",
+    "*cppalliance.org",
+    "*. cppalliance.org",
+  ]) {
+    await policy("domain", bad, true, 400);
+  }
+  const wildcard = "*.cppalliance.org";
+  await policy("domain", "  *.CPPAlliance.ORG ", true);
+  await policy("domain", wildcard, true, 400);
+  assert.deepEqual((await request(admin, op)).domains, [wildcard]);
+  for (const [email, verified] of [
+    ["root@cppalliance.org", true],
+    ["lookalike@notcppalliance.org", true],
+    ["other@dev.cppalliance.org.example.com", true],
+    ["no@dev.cppalliance.org", false],
+    ["bad@*.cppalliance.org", true],
+  ])
+    assert.equal((await me(await register(email, verified))).status, "pending");
+  await register("new@sub.cppalliance.org", true, 403);
+  const nested = await me(await register("dev@a.b.CPPAlliance.org"));
+  assert.equal(nested.status, "active");
+  assert.equal(
+    (await record(nested.id)).admission,
+    "Verified domain · *.cppalliance.org",
+  );
+  await policy("domain", "cppalliance.org", true);
+  assert.equal((await request(admin, op)).domains.length, 2);
+  assert.equal(
+    (await me(await register("root@cppalliance.org"))).status,
+    "pending",
+  );
+  assert.equal(
+    (await me(await register("next@cppalliance.org"))).status,
+    "active",
+  );
+  await policy("domain", "dev.cppalliance.org", true);
+  const direct = await me(await register("both@dev.cppalliance.org"));
+  assert.equal(
+    (await record(direct.id)).admission,
+    "Verified domain · dev.cppalliance.org",
+  );
+  await policy("domain", "dev.cppalliance.org", false);
+  await policy("domain", wildcard, false);
+  assert.equal(
+    (await me(await register("later@a.b.cppalliance.org"))).status,
+    "pending",
+  );
+  assert.equal((await record(nested.id)).status, "active");
+  await policy("domain", wildcard, true);
   const invites = "/api/v1/invitations";
   const inventory = async (user = op) => (await request(invites, user)).items;
   const issue = async (email, user = op) => {
@@ -391,6 +443,8 @@ try {
   assert.equal((await me(member)).operator, true);
   await request(admin, member, undefined, 403);
   await request(admin + "/mail", member, null, 403);
+  await request(admin + "/mail/test", member, {}, 403);
+  await request(admin + "/mail/test", op, {}, 400);
   await request(
     admin + "/users/" + id,
     member,
@@ -398,6 +452,7 @@ try {
     403,
   );
   await policy("registration", "closed", true);
+  await register("closed@a.cppalliance.org", true, 403);
   await register("stranger@test.org", true, 403);
   assert.equal(
     (await me(await register("member@cppalliance.org"))).id,

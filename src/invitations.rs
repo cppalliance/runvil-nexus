@@ -60,23 +60,50 @@ impl Mail {
             ))
             .build())
     }
-    async fn deliver(&self, email: &str, body: String) -> Result<()> {
+    async fn send_test(&self) -> Result<()> {
+        self.deliver(&self.from,"Runvil Nexus sender test",
+            "Your Nexus installation submitted this test using the invitation sender. Receiving this message confirms that mail reaches this inbox. Amazon SES sandbox restrictions may still apply to other recipients.".to_owned()).await
+    }
+    async fn deliver(&self, email: &str, subject: &str, body: String) -> Result<()> {
         let invalid = || Error::bad("The sender or recipient address is invalid.");
         let msg = Message::builder()
             .from(self.from.parse().map_err(|_| invalid())?)
             .to(email.parse().map_err(|_| invalid())?)
-            .subject("Invitation to Runvil Nexus")
+            .subject(subject)
             .body(body)
             .map_err(|_| invalid())?;
         let transport = self.transport()?;
         tokio::time::timeout(Duration::from_secs(30), transport.send(msg))
             .await
-            .map_err(|_| Error::bad("Mail server timed out. Create a new invitation."))?
-            .map_err(|_| {
-                Error::bad("SMTP submission failed. Check the sender, recipient and mail service.")
+            .map_err(|_| Error::bad("Mail server timed out. Check the server and port."))?
+            .map_err(|e| {
+                // Never return raw SMTP replies, which can include account information.
+                if e.status().is_some_and(|c|c.to_string()=="535") {
+                    return Error::bad("Authentication failed. Check the SMTP credentials or generate a new app password.");
+                }
+                if self.host.ends_with(".amazonaws.com") && e.is_permanent() {
+                    return Error::bad("SES rejected the message. Check sender verification, region, sandbox recipients and sending permission.");
+                }
+                if e.is_transient() {return Error::bad("The mail service temporarily refused this message. Check sending limits or try later.");}
+                Error::bad("SMTP submission failed. Check the sender, recipient, TLS connection and mail service.")
             })?;
         Ok(())
     }
+}
+pub async fn test_saved(State(app): State<App>, h: HeaderMap) -> Result<()> {
+    auth::admin(&app, &h).await?;
+    if app.demo {
+        return Err(Error::bad("Local testing cannot send mail."));
+    }
+    let blob: Option<Vec<u8>> = sqlx::query_scalar("SELECT mail FROM installation")
+        .fetch_one(&app.pool)
+        .await?;
+    let mail: Mail = providers::open(
+        &app.key,
+        "smtp",
+        blob.ok_or(Error::bad("Configure a sender first."))?,
+    )?;
+    mail.send_test().await
 }
 pub async fn configure(
     State(app): State<App>,
@@ -85,16 +112,19 @@ pub async fn configure(
 ) -> Result<()> {
     let actor = auth::admin(&app, &h).await?;
     let blob = if let Some(mut mail) = input {
-        mail.from = address(&mail.from)?;
-        let client = mail.transport()?;
-        if !matches!(
-            tokio::time::timeout(Duration::from_secs(15), client.test_connection()).await,
-            Ok(Ok(true))
-        ) {
-            return Err(Error::bad(
-                "Could not verify the SMTP connection. Check the server and credentials.",
-            ));
+        if app.demo {
+            return Err(Error::bad("Local testing cannot send mail."));
         }
+        mail.from = address(&mail.from)?;
+        mail.host = mail.host.trim().to_ascii_lowercase();
+        mail.username = mail.username.trim().to_owned();
+        if mail.host == "smtp.gmail.com" {
+            mail.password.retain(|c| !c.is_whitespace());
+            if mail.password.len() != 16 {
+                return Err(Error::bad("Use a 16-character Google app password."));
+            }
+        }
+        mail.send_test().await?;
         Some(providers::seal(&mail, &app.key, "smtp")?)
     } else {
         None
@@ -133,15 +163,15 @@ pub async fn list(State(app): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let blob: Option<Vec<u8>> = sqlx::query_scalar("SELECT mail FROM installation")
         .fetch_one(&mut *conn)
         .await?;
-    let from = if admin {
+    let sender = if admin {
         blob.as_ref()
             .and_then(|b| providers::open::<Mail>(&app.key, "smtp", b.clone()).ok())
-            .map(|m| m.from)
+            .map(|m| (m.from, m.host))
     } else {
         None
     };
     Ok(Json(
-        json!({"items":rows,"smtp":blob.is_some(),"from":from}),
+        json!({"items":rows,"smtp":blob.is_some(),"from":sender.as_ref().map(|s|&s.0),"host":sender.as_ref().map(|s|&s.1)}),
     ))
 }
 #[derive(Deserialize)]
@@ -227,7 +257,9 @@ pub async fn create(
         app.site
     );
     if let Some(mail) = mail {
-        let result = mail.deliver(&email, body).await;
+        let result = mail
+            .deliver(&email, "Invitation to Runvil Nexus", body)
+            .await;
         let status = if result.is_ok() { "sent" } else { "failed" };
         let changed=sqlx::query("UPDATE invitations SET state=$2,failure=$3,finished=CASE WHEN $2='failed' THEN now() END WHERE id=$1 AND state='sending' AND created>now()-interval '2 minutes'")
             .bind(id).bind(status).bind(result.err().map(|e|e.1)).execute(&app.pool).await?;

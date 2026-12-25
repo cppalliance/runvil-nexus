@@ -56,6 +56,34 @@ fn verified_domain(p: &Profile) -> Option<String> {
     domain(host)
 }
 
+// A wildcard is a rule prefix only. Never allow one in a provider claim.
+fn domain_rule(value: &str, adding: bool) -> Option<String> {
+    let rule = value.trim().to_ascii_lowercase();
+    let base = rule.strip_prefix("*.").unwrap_or(&rule);
+    if domain(base).as_deref() != Some(base) || rule.len() > 253 {
+        return None;
+    }
+    // Keep older entries removable even if the public suffix list changes.
+    if adding && (base.parse::<std::net::IpAddr>().is_ok() || psl::domain_str(base).is_none()) {
+        return None;
+    }
+    Some(rule)
+}
+
+// Build literal lookup keys only at label boundaries, most specific first.
+fn domain_keys(host: &str) -> Vec<String> {
+    let mut keys = vec![host.to_owned()];
+    let mut rest = host;
+    while let Some((_, parent)) = rest.split_once('.') {
+        if !parent.contains('.') {
+            break;
+        }
+        keys.push(format!("*.{parent}"));
+        rest = parent;
+    }
+    keys
+}
+
 // Serialize admission decisions, link operations and administrator actions.
 // No network calls to external services while this lock is held.
 pub async fn lock(conn: &mut PgConnection) -> Result<()> {
@@ -140,23 +168,27 @@ pub async fn admit(
     if !operator && !invited && registration == "closed" {
         return Err(Error::denied("Registration is invitation only."));
     }
-    let matched: bool = sqlx::query_scalar(
-        "SELECT ($3 OR EXISTS(SELECT 1 FROM domains WHERE name=$1))
-        AND NOT EXISTS(SELECT 1 FROM users WHERE verified AND lower(email)=lower($2))",
+    let keys = verified_domain(p)
+        .map(|host| domain_keys(&host))
+        .unwrap_or_default();
+    let (matched, repeat): (Option<String>, bool) = sqlx::query_as(
+        "SELECT (SELECT name FROM domains WHERE name=ANY($1::text[])
+                 ORDER BY array_position($1::text[], name) LIMIT 1),
+                EXISTS(SELECT 1 FROM users WHERE verified AND lower(email)=lower($2))",
     )
-    .bind(verified_domain(p))
+    .bind(keys)
     .bind(&p.email)
-    .bind(registration == "automatic")
     .fetch_one(&mut *conn)
     .await?;
+    let domain_reason = matched.map(|rule| format!("Verified domain · {rule}"));
     let (status, why) = if operator {
         ("active", "Server operator")
     } else if invited {
         ("active", "Invitation")
-    } else if matched && registration == "automatic" {
+    } else if !repeat && registration == "automatic" {
         ("active", "Automatic approval")
-    } else if matched {
-        ("active", "Verified domain")
+    } else if !repeat && let Some(reason) = domain_reason.as_deref() {
+        ("active", reason)
     } else {
         ("pending", "Awaiting approval")
     };
@@ -276,15 +308,27 @@ pub async fn policy(State(app): State<App>, h: HeaderMap, Json(input): Json<Poli
             ("Registration policy", input.value)
         }
         "domain" => {
-            let value = domain(&input.value).ok_or(Error::bad(
-                "Enter a complete domain, such as cppalliance.org.",
+            let value = domain_rule(&input.value, input.enabled).ok_or(Error::bad(
+                "Use a domain such as cppalliance.org or *.cppalliance.org. Public suffixes are too broad.",
             ))?;
             let q = if input.enabled {
                 "INSERT INTO domains VALUES ($1) ON CONFLICT DO NOTHING"
             } else {
                 "DELETE FROM domains WHERE name=$1"
             };
-            sqlx::query(q).bind(&value).execute(&mut *tx).await?;
+            if sqlx::query(q)
+                .bind(&value)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                == 0
+            {
+                return Err(Error::bad(if input.enabled {
+                    "That domain rule is already listed."
+                } else {
+                    "That rule was already removed. Refresh the page."
+                }));
+            }
             (
                 if input.enabled {
                     "Allowed domain"
@@ -503,6 +547,32 @@ mod tests {
     }
     #[test]
     fn domain_matching() {
+        assert_eq!(
+            domain_rule(" *.CppAlliance.ORG ", true).as_deref(),
+            Some("*.cppalliance.org")
+        );
+        assert_eq!(
+            domain_keys("a.b.cppalliance.org"),
+            [
+                "a.b.cppalliance.org",
+                "*.b.cppalliance.org",
+                "*.cppalliance.org"
+            ]
+        );
+        assert_eq!(domain_keys("cppalliance.org"), ["cppalliance.org"]);
+        for invalid in [
+            "*",
+            "*.*.example.org",
+            "*example.org",
+            "*. example.org",
+            "a.*.example.org",
+            "*.co.uk",
+            "*.github.io",
+            "192.0.2.1",
+            "*.org",
+        ] {
+            assert!(domain_rule(invalid, true).is_none(), "{invalid}");
+        }
         assert_eq!(
             domain(" CPPAlliance.org ").as_deref(),
             Some("cppalliance.org")
