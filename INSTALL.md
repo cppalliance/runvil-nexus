@@ -10,11 +10,13 @@ Edit the chapter text in `design/*.md` and the chapter order, introductions and 
 
 ## Start on Windows
 
-Start Docker Desktop in Linux container mode. From the repository directory in PowerShell, run
+By default the launcher targets headless Docker Engine (`dockerd`) inside WSL2 `Ubuntu` (with `docker-compose-v2` installed), so Nexus runs without Docker Desktop. From the repository directory in PowerShell, run
 
 ```powershell
 .\Start-Nexus.ps1
 ```
+
+Pass `-WslDistro <name>` to target a different WSL2 distro, or `-DockerDesktop` to use Docker Desktop in Linux container mode instead.
 
 The launcher builds and starts Nexus and PostgreSQL, waits for the database and server, then opens a private link in your browser. Click **Create administrator**. Under **Account**, choose your name and a photo. You need no social account, local password or separately installed PostgreSQL. The first build downloads the toolchains and dependencies.
 
