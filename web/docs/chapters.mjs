@@ -75,18 +75,18 @@ export const chapters = [
       [
         "Maya",
         "Parser project",
-        "I wrote down what happens when the parser meets an empty message. The Gateway team just hit the same case.",
+        "I wrote down what happens when the parser meets an empty message. The Runtime team just hit the same case.",
         "Check the audience",
       ],
       [
         "Maya",
         "Publication preview",
-        "The Gateway team can read the example. My private log stays in the Parser project.",
+        "The Runtime team can read the example. My private log stays in the Parser project.",
         "Share the example",
       ],
       [
         "Michael",
-        "Gateway project",
+        "Runtime project",
         "This explains our failing replay. I’ve attached your example to the compatibility plan.",
       ],
     ],

@@ -7,7 +7,7 @@
 | Component | Responsibility |
 | --- | --- |
 | Runvil Workshop or an editor extension | Edit, publish, show activity, capture eligible conversations, and deliver selected material to a local harness |
-| Developer's harness, Gateway, agents, and workers | Do the developer's work using their chosen inference, tools, credentials, and environment |
+| Developer's harness, agents, and workers | Do the developer's work using their chosen inference, tools, credentials, and environment |
 | Runvil Nexus | Manage identity, publications, communication, review, discovery, and authorized server inference |
 | Runvil Engine | Execute programmable prompts where a client or the Nexus has authorized them |
 | PostgreSQL and media storage | Preserve the shared and private service records under their respective policies |
@@ -35,7 +35,7 @@ A Rust service fits the existing Runvil ecosystem. Use Tokio for asynchronous wo
 
 Begin with modules for identity and access, publications, conversation, search, event delivery, and background inference. A single service can run them initially. Bound inference concurrency and keep slow model calls off interactive request paths. If usage warrants it, run the same image in a separate background processing role. It consumes durable Nexus jobs and never dispatches work to a developer's machine.
 
-Use established authentication such as OpenID Connect where appropriate. Keep identity mapping and project authorization in the service. A host administrator configures the deployment's model routes and secrets separately from users' personal Gateways.
+Use established authentication such as OpenID Connect where appropriate. Keep identity mapping and project authorization in the service. A host administrator configures the deployment's model routes and secrets separately from users' personal credentials.
 
 ## Follow one publication through the system
 
