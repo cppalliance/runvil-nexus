@@ -57,6 +57,18 @@ pub(crate) async fn browser_checks(
         return res;
     }
 
+    if req.headers().contains_key(header::UPGRADE)
+        && req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|x| x.to_str().ok())
+            != Some(app.origin.as_str())
+    {
+        let mut res = ApiError(Error::denied("Request origin rejected.")).into_response();
+        apply_security_headers(&mut res);
+        return res;
+    }
+
     if req.method() == Method::POST && req.uri().path() != "/auth/callback/apple" {
         let cross_site = req
             .headers()

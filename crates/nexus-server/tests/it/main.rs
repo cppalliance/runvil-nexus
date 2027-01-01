@@ -14,6 +14,7 @@ use axum::{
 };
 use nexus_crypto::SealingKey;
 use nexus_server::{AppState, build_router};
+use nexus_studio::RoomHub;
 use nexus_workspace::Presence;
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -21,6 +22,8 @@ use tower::ServiceExt;
 fn test_app() -> anyhow::Result<AppState> {
     Ok(AppState {
         live: Presence::default(),
+        room: RoomHub::default(),
+        ice_servers: serde_json::json!([]),
         pool: PgPool::connect_lazy("postgres://localhost/nexus_test")?,
         origin: "http://localhost".into(),
         local: true,
@@ -120,6 +123,20 @@ async fn known_spa_route_stamps_origin_and_csp_nonce() -> anyhow::Result<()> {
     assert!(!body.contains("@@ORIGIN@@"));
     assert!(!body.contains("@@STYLE@@"));
     assert!(body.contains("http://localhost/social-preview.jpg"));
+
+    let studio_ws = build_router(test_app()?)
+        .oneshot(
+            Request::get("/api/v1/studio/signal")
+                .header(header::HOST, "localhost")
+                .header(header::ORIGIN, "https://evil.example")
+                .header(header::CONNECTION, "upgrade")
+                .header(header::UPGRADE, "websocket")
+                .header("sec-websocket-version", "13")
+                .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(studio_ws.status(), StatusCode::FORBIDDEN);
     Ok(())
 }
 

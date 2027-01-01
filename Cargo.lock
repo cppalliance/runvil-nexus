@@ -1578,6 +1578,7 @@ dependencies = [
  "nexus-db",
  "nexus-invitations",
  "nexus-oauth",
+ "nexus-studio",
  "nexus-workspace",
  "serde",
  "serde_json",

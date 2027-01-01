@@ -3,11 +3,15 @@
 
 import * as v from "valibot";
 import {
+  bundleDetailSchema,
+  bundleSummarySchema,
+  createBundleReplySchema,
   draftSchema,
   emptyObjectSchema,
   errorEnvelopeSchema,
   homeSchema,
   inboxSchema,
+  inferenceSettingsSchema,
   issuedInviteSchema,
   manifestSchema,
   memberSchema,
@@ -15,13 +19,20 @@ import {
   redirectSchema,
   reviewedMemberSchema,
   reviewSchema,
+  revisionReplySchema,
   saveResultSchema,
   sessionSchema,
   settingsSchema,
+  studioRoomSchema,
+  submitPatchReplySchema,
   threadSchema,
+  type BundleDetail,
+  type BundleFile,
+  type BundleSummary,
   type Draft,
   type Home,
   type Inbox,
+  type InferenceSettings,
   type IssuedInvite,
   type ManifestReply,
   type Person,
@@ -31,6 +42,7 @@ import {
   type SaveResult,
   type Session,
   type Settings,
+  type StudioRoom,
   type ThreadData,
 } from "./schemas";
 
@@ -220,3 +232,119 @@ export function createWorkspaceApi(memberId: number): WorkspaceApi {
       update({ action: "send", key, body, quote, operation }),
   };
 }
+
+export interface StudioApi {
+  room: () => Promise<StudioRoom>;
+  listBundles: () => Promise<BundleSummary[]>;
+  createBundle: (data: {
+    name: string;
+    description?: string;
+    files: BundleFile[];
+  }) => Promise<{ id: number; head_revision: number }>;
+  getBundle: (id: number) => Promise<BundleDetail>;
+  submitPatch: (
+    bundleId: number,
+    data: {
+      base_revision_id: number;
+      title: string;
+      description?: string;
+      files: BundleFile[];
+    },
+  ) => Promise<{ id: number; node_id: string }>;
+  applyPatch: (
+    bundleId: number,
+    patchId: number,
+  ) => Promise<{ revision_id: number; node_id: string }>;
+  rollbackRevision: (
+    bundleId: number,
+    revId: number,
+  ) => Promise<{ revision_id: number; node_id: string }>;
+  postMessage: (
+    bundleId: number,
+    body: string,
+    contextRef?: string,
+  ) => Promise<unknown>;
+  askAssistant: (
+    bundleId: number,
+    prompt: string,
+    contextRef?: string,
+  ) => Promise<unknown>;
+  getInference: () => Promise<InferenceSettings>;
+  saveInference: (
+    data: {
+      enabled: boolean;
+      base_url: string;
+      api_key: string;
+      model: string;
+      daily_limit: number;
+    } | null,
+  ) => Promise<void>;
+}
+
+export const studioApi: StudioApi = {
+  room: (): Promise<StudioRoom> => read(studioRoomSchema, "/api/v1/studio/room"),
+  listBundles: (): Promise<BundleSummary[]> =>
+    read(v.array(bundleSummarySchema), "/api/v1/studio/bundles"),
+  createBundle: (data): Promise<{ id: number; head_revision: number }> =>
+    read(createBundleReplySchema, "/api/v1/studio/bundles", data),
+  getBundle: (id: number): Promise<BundleDetail> =>
+    read(bundleDetailSchema, "/api/v1/studio/bundles/" + String(id)),
+  submitPatch: (
+    bundleId: number,
+    data,
+  ): Promise<{ id: number; node_id: string }> =>
+    read(
+      submitPatchReplySchema,
+      "/api/v1/studio/bundles/" + String(bundleId) + "/patches",
+      data,
+    ),
+  applyPatch: (
+    bundleId: number,
+    patchId: number,
+  ): Promise<{ revision_id: number; node_id: string }> =>
+    read(
+      revisionReplySchema,
+      "/api/v1/studio/bundles/" +
+        String(bundleId) +
+        "/patches/" +
+        String(patchId) +
+        "/apply",
+      {},
+    ),
+  rollbackRevision: (
+    bundleId: number,
+    revId: number,
+  ): Promise<{ revision_id: number; node_id: string }> =>
+    read(
+      revisionReplySchema,
+      "/api/v1/studio/bundles/" +
+        String(bundleId) +
+        "/revisions/" +
+        String(revId) +
+        "/rollback",
+      {},
+    ),
+  postMessage: (
+    bundleId: number,
+    body: string,
+    contextRef?: string,
+  ): Promise<unknown> =>
+    request("/api/v1/studio/bundles/" + String(bundleId) + "/messages", {
+      body,
+      context_ref: contextRef ?? null,
+    }),
+  askAssistant: (
+    bundleId: number,
+    prompt: string,
+    contextRef?: string,
+  ): Promise<unknown> =>
+    request("/api/v1/studio/bundles/" + String(bundleId) + "/ask", {
+      prompt,
+      context_ref: contextRef ?? null,
+    }),
+  getInference: (): Promise<InferenceSettings> =>
+    read(inferenceSettingsSchema, "/api/v1/admin/inference"),
+  async saveInference(data): Promise<void> {
+    await request("/api/v1/admin/inference", data);
+  },
+};

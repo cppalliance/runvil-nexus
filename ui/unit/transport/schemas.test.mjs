@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as v from "valibot";
 import {
+  bundleDetailSchema,
   draftSchema,
   homeSchema,
+  serverSignalSchema,
   sessionSchema,
+  studioRoomSchema,
 } from "../../src/transport/schemas.ts";
 
 describe("wire schemas", () => {
@@ -54,6 +57,52 @@ describe("wire schemas", () => {
         name: "plan.md",
         body: "# Plan",
         history: [],
+      }).success,
+      true,
+    );
+  });
+
+  it("validates studio room, bundle detail, and signaling events", () => {
+    assert.equal(
+      v.safeParse(studioRoomSchema, {
+        slots: [
+          {
+            slot: 1,
+            member_id: 1,
+            name: "Vinnie",
+            avatar: null,
+            connected: true,
+            muted: false,
+            cam_off: false,
+            speaking: false,
+            degraded: false,
+            viewing_bundle: 5,
+          },
+        ],
+        ice_servers: [{ urls: "stun:stun.l.google.com:19302" }],
+      }).success,
+      true,
+    );
+    assert.equal(
+      v.safeParse(serverSignalSchema, {
+        type: "rtc",
+        from_member: 2,
+        kind: "offer",
+        payload: { sdp: "v=0" },
+      }).success,
+      true,
+    );
+    assert.equal(
+      v.safeParse(bundleDetailSchema, {
+        id: 1,
+        name: "Presence",
+        owner: 1,
+        owner_name: "Vinnie",
+        head_revision_id: 1,
+        timeline: [],
+        viewers: [],
+        messages: [],
+        inference_configured: false,
       }).success,
       true,
     );

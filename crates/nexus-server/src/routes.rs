@@ -20,6 +20,41 @@ async fn health(State(app): State<AppState>) -> ApiResult<&'static str> {
     Ok("ok")
 }
 
+fn studio_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/studio/room", get(handlers::studio::room))
+        .route(
+            "/api/v1/studio/bundles",
+            get(handlers::studio::list_bundles)
+                .post(handlers::studio::create_bundle)
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}",
+            get(handlers::studio::get_bundle),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}/patches",
+            post(handlers::studio::submit_patch).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}/patches/{patch_id}/apply",
+            post(handlers::studio::apply_patch),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}/revisions/{rev_id}/rollback",
+            post(handlers::studio::rollback_revision),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}/export/{node_id}",
+            get(handlers::studio::export_patch),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}/messages",
+            post(handlers::studio::post_message),
+        )
+}
+
 /// Builds the complete Nexus `axum::Router` with policy-grouped deadlines, body limits, and browser checks.
 pub fn build_router(app: AppState) -> Router {
     // 3-second deadline for local liveness/readiness probes.
@@ -38,6 +73,10 @@ pub fn build_router(app: AppState) -> Router {
         .route(
             "/api/v1/admin/mail/test",
             post(handlers::invitations::test_saved),
+        )
+        .route(
+            "/api/v1/studio/bundles/{id}/ask",
+            post(handlers::studio::ask_assistant),
         )
         .route(
             "/admin/github-return",
@@ -79,6 +118,10 @@ pub fn build_router(app: AppState) -> Router {
             get(handlers::users::settings).post(handlers::users::policy),
         )
         .route(
+            "/api/v1/admin/inference",
+            get(handlers::studio::get_inference).post(handlers::studio::save_inference),
+        )
+        .route(
             "/api/v1/admin/providers/{provider}",
             post(handlers::providers::save),
         )
@@ -99,14 +142,17 @@ pub fn build_router(app: AppState) -> Router {
             "/api/v1/thread",
             get(handlers::workspace::load_thread).post(handlers::workspace::update_thread),
         )
+        .merge(studio_routes())
         .merge(assets::routes())
         .layer(middleware::from_fn_with_state(
             Duration::from_secs(15),
             guard::deadline,
         ));
 
-    // Live WebSocket presence upgrade uses its own handshake & heartbeat deadlines.
-    let live_routes = Router::new().route("/api/v1/live", get(handlers::live::connect));
+    // Live WebSocket upgrades use their own handshake & heartbeat deadlines.
+    let live_routes = Router::new()
+        .route("/api/v1/live", get(handlers::live::connect))
+        .route("/api/v1/studio/signal", get(handlers::studio::signal));
 
     Router::new()
         .merge(health_routes)

@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use nexus_crypto::SealingKey;
 use nexus_oauth::Broker;
+use nexus_studio::RoomHub;
 use nexus_workspace::Presence;
 use sqlx::PgPool;
 
@@ -26,8 +27,12 @@ pub use crate::routes::build_router;
 /// Shared immutable server state passed to axum handlers and middleware.
 #[derive(Clone, Debug)]
 pub struct AppState {
-    /// Coalesced live presence invalidation hub.
+    /// Coalesced live presence invalidation hub for legacy workspace pages.
     pub live: Presence,
+    /// Real-time 8-slot studio presence and WebRTC mesh signaling hub.
+    pub room: RoomHub,
+    /// ICE/STUN/TURN server list handed to browsers for WebRTC peer connections.
+    pub ice_servers: serde_json::Value,
     /// PostgreSQL connection pool.
     pub pool: PgPool,
     /// Display name of this Nexus installation.
@@ -42,6 +47,18 @@ pub struct AppState {
     pub oidc: Option<Arc<Broker>>,
     /// Installation-owned AEAD sealing key stored outside PostgreSQL.
     pub key: Arc<SealingKey>,
+}
+
+fn load_ice_servers() -> serde_json::Value {
+    env::var("NEXUS_ICE_SERVERS")
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .filter(serde_json::Value::is_array)
+        .unwrap_or_else(|| {
+            serde_json::json!([
+                { "urls": "stun:stun.l.google.com:19302" }
+            ])
+        })
 }
 
 /// Parses environment configuration, runs database migrations, and dispatches `serve` or `admin-link`.
@@ -65,6 +82,8 @@ pub async fn run_cli() -> anyhow::Result<()> {
     let pool = nexus_db::connect_and_migrate(&database, demo).await?;
     let app = AppState {
         live: Presence::default(),
+        room: RoomHub::default(),
+        ice_servers: load_ice_servers(),
         key: Arc::new(SealingKey::load_default()?),
         pool,
         site: env::var("NEXUS_SITE").unwrap_or_else(|_| "Runvil Nexus".into()),

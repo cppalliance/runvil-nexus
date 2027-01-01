@@ -18,6 +18,7 @@ nexus-crypto.workspace = true
 nexus-db.workspace = true
 nexus-invitations.workspace = true
 nexus-oauth.workspace = true
+nexus-studio.workspace = true
 nexus-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true

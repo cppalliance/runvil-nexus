@@ -82,6 +82,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/docs/{*path}", get(docs))
         .route("/file/{id}", get(index))
         .route("/review/{id}", get(index))
+        .route("/bundle/{id}", get(index))
         .route("/inbox", get(index))
         .route("/inbox/{id}", get(index))
         .route("/join", get(index))

@@ -201,6 +201,133 @@ export const saveResultSchema = v.object({ id: num, generation: num });
 export const publishResultSchema = v.object({ edition: num });
 export const emptyObjectSchema = v.object({});
 
+export const slotSummarySchema = v.object({
+  slot: num,
+  member_id: v.nullable(num),
+  name: v.nullable(text),
+  avatar: v.nullable(text),
+  connected: flag,
+  muted: flag,
+  cam_off: flag,
+  speaking: flag,
+  degraded: flag,
+  viewing_bundle: v.nullable(num),
+});
+
+export const studioRoomSchema = v.object({
+  slots: v.array(slotSummarySchema),
+  ice_servers: v.array(v.looseObject({})),
+});
+
+export const bundleFileSchema = v.object({
+  path: text,
+  body: text,
+});
+
+export const diffLineSchema = v.object({
+  t: v.picklist(["ctx", "add", "del"]),
+  ln: num,
+  s: text,
+});
+
+export const bundleSummarySchema = v.object({
+  id: num,
+  name: text,
+  owner: num,
+  owner_name: text,
+  head_seq: num,
+  file_count: num,
+  open_patches: num,
+  updated: text,
+});
+
+export const timelineNodeSchema = v.object({
+  node_id: text,
+  db_id: num,
+  kind: v.picklist(["commit", "patch"]),
+  status: text,
+  branch: num,
+  parent: v.nullable(text),
+  base_revision_id: v.nullable(num),
+  title: text,
+  description: text,
+  author: num,
+  author_name: text,
+  created: text,
+  primary_file: text,
+  files: v.array(bundleFileSchema),
+  diffs: v.record(text, v.array(diffLineSchema)),
+});
+
+export const bundleViewerSchema = v.object({
+  id: num,
+  name: text,
+  avatar: v.nullable(text),
+});
+
+export const bundleMessageSchema = v.object({
+  id: num,
+  author: v.nullable(num),
+  author_name: text,
+  role: v.picklist(["member", "assistant"]),
+  model: v.nullable(text),
+  context_ref: v.nullable(text),
+  body: text,
+  created: text,
+});
+
+export const bundleDetailSchema = v.object({
+  id: num,
+  name: text,
+  owner: num,
+  owner_name: text,
+  head_revision_id: v.nullable(num),
+  timeline: v.array(timelineNodeSchema),
+  viewers: v.array(bundleViewerSchema),
+  messages: v.array(bundleMessageSchema),
+  inference_configured: flag,
+});
+
+export const createBundleReplySchema = v.object({
+  id: num,
+  head_revision: num,
+});
+
+export const submitPatchReplySchema = v.object({
+  id: num,
+  node_id: text,
+});
+
+export const revisionReplySchema = v.object({
+  revision_id: num,
+  node_id: text,
+});
+
+export const inferenceSettingsSchema = v.object({
+  configured: flag,
+  enabled: flag,
+  base_url: text,
+  model: text,
+  daily_limit: num,
+});
+
+export const serverSignalSchema = v.variant("type", [
+  v.object({
+    type: v.literal("presence"),
+    slots: v.array(slotSummarySchema),
+  }),
+  v.object({
+    type: v.literal("rtc"),
+    from_member: num,
+    kind: v.picklist(["offer", "answer", "ice"]),
+    payload: v.unknown(),
+  }),
+  v.object({
+    type: v.literal("bundle_changed"),
+    bundle_id: v.nullable(num),
+  }),
+]);
+
 export type Account = v.InferOutput<typeof accountSchema>;
 export type Person = v.InferOutput<typeof memberSchema> &
   Partial<v.InferOutput<typeof reviewedMemberSchema>>;
@@ -219,3 +346,14 @@ export type Message = v.InferOutput<typeof messageSchema>;
 export type ThreadData = v.InferOutput<typeof threadSchema>;
 export type SaveResult = v.InferOutput<typeof saveResultSchema>;
 export type PublishResult = v.InferOutput<typeof publishResultSchema>;
+export type SlotSummary = v.InferOutput<typeof slotSummarySchema>;
+export type StudioRoom = v.InferOutput<typeof studioRoomSchema>;
+export type BundleFile = v.InferOutput<typeof bundleFileSchema>;
+export type DiffLine = v.InferOutput<typeof diffLineSchema>;
+export type BundleSummary = v.InferOutput<typeof bundleSummarySchema>;
+export type TimelineNode = v.InferOutput<typeof timelineNodeSchema>;
+export type BundleViewer = v.InferOutput<typeof bundleViewerSchema>;
+export type BundleMessage = v.InferOutput<typeof bundleMessageSchema>;
+export type BundleDetail = v.InferOutput<typeof bundleDetailSchema>;
+export type InferenceSettings = v.InferOutput<typeof inferenceSettingsSchema>;
+export type ServerSignal = v.InferOutput<typeof serverSignalSchema>;
