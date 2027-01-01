@@ -1,4 +1,5 @@
 // Run from the repository root with Node 22+ and Docker Compose.
+import { studioChecks } from "./studio.mjs";
 import { workspaceChecks } from "./workspace.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -317,6 +318,7 @@ try {
   assert.equal((await me(member)).status, "active");
   await checkPhoto(member);
   await workspaceChecks(origin,[guest,id],[member,(await me(member)).id],[op,owner.id]);
+  await studioChecks(origin,[guest,id],[member,(await me(member)).id],[op,owner.id]);
   await request(
     admin + "/users/" + id,
     member,
