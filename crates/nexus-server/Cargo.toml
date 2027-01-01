@@ -1,0 +1,33 @@
+[package]
+name = "nexus-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nexus"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+nexus-accounts.workspace = true
+nexus-core.workspace = true
+nexus-crypto.workspace = true
+nexus-db.workspace = true
+nexus-invitations.workspace = true
+nexus-oauth.workspace = true
+nexus-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+tower.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,115 @@
+.tools {
+  padding: 16px;
+}
+.tabs {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.tabs button {
+  color: var(--dim);
+  padding: 6px 10px;
+}
+.tabs b {
+  font: 12px var(--mono);
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--raised);
+  border-color: var(--edge);
+  color: var(--text);
+}
+.tools .search {
+  position: relative;
+  color: var(--dim);
+}
+.search svg {
+  position: absolute;
+  left: 11px;
+  width: 16px;
+}
+.search input,
+.search input[type="search"] {
+  padding-left: 35px;
+  max-width: 230px;
+}
+.person {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.85fr);
+  align-items: center;
+  padding: 17px 21px;
+  border-top: 1px solid var(--line);
+  gap: 14px;
+}
+.person:hover {
+  background: var(--raised);
+}
+.person .avatar {
+  width: 48px;
+}
+.person [data-action] {
+  padding-inline: 10px;
+}
+.person [data-action] svg {
+  width: 16px;
+  height: 16px;
+}
+.role {
+  margin-top: 7px;
+  cursor: pointer;
+}
+button[data-action="approve"] svg {
+  stroke-width: 2.4;
+}
+.signup {
+  padding: 16px 20px;
+  margin-bottom: 18px;
+}
+.signup p {
+  max-width: 64ch;
+}
+.signup input#join-url {
+  display: block;
+  width: min(35ch, 70vw);
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  font: 12px var(--mono);
+  color: var(--sub);
+}
+@media (max-width: 800px) {
+  .person {
+    grid-template-columns: 1fr auto;
+  }
+  .person .end {
+    grid-column: 1/-1;
+  }
+  .person .end:empty {
+    display: none;
+  }
+  .search,
+  .search input[type="search"] {
+    width: 100%;
+    max-width: none;
+  }
+}
+@media (max-width: 540px) {
+  .signup {
+    padding: 15px;
+  }
+  .signup .flex :is(button, a) {
+    flex-grow: 1;
+  }
+  .tools {
+    padding: 10px;
+  }
+  .tabs button {
+    padding: 6px 8px;
+  }
+  .person {
+    grid-template-columns: 1fr;
+    padding: 15px;
+    gap: 10px;
+  }
+  .person .end {
+    justify-content: flex-start;
+  }
+}

@@ -1,4 +1,4 @@
-![The Runvil anvil racing toward the city](web/hero.jpg)
+![The Runvil anvil racing toward the city](ui/hero.jpg)
 
 # Runvil Nexus
 

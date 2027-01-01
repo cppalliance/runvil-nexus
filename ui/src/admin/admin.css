@@ -1,0 +1,113 @@
+.setting,
+.event {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.setting:last-child,
+.event:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.switch {
+  border: 1px solid var(--edge);
+  min-width: 60px;
+}
+.switch[aria-checked="true"] {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 8%, var(--surface));
+}
+.history {
+  margin-top: 20px;
+}
+.event {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 8px;
+  font-size: 13px;
+}
+.event time,
+dt {
+  color: var(--dim);
+}
+.provider-row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.provider-row small {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.provider-row .end {
+  margin-left: auto;
+  gap: 6px;
+}
+.setup {
+  width: min(510px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 22px;
+}
+.setup form,
+.setup section {
+  display: grid;
+  gap: 14px;
+  margin: 18px 0 4px;
+}
+.setup p {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.setup a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.setup label,
+.setup input {
+  min-width: 0;
+}
+.setup input[readonly] {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.setup .setup-result {
+  margin-top: 14px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.setup details {
+  text-align: left;
+}
+.setup h3 {
+  font-size: 15px;
+}
+.setup .file {
+  cursor: pointer;
+}
+.setup input[type="file"] {
+  max-width: 100%;
+}
+.policy {
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  cursor: pointer;
+}
+#confirm .policy + .policy {
+  margin-top: 16px;
+}
+.policy input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0;
+}
+.policy b {
+  color: var(--text);
+}
+.policy small {
+  margin-top: 4px;
+}
+@media (max-width: 540px) {
+  .event {
+    grid-template-columns: 1fr;
+  }
+}

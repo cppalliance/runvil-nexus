@@ -1,0 +1,30 @@
+{
+  "name": "runvil-nexus-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && node build.mjs",
+    "docs": "node docs/build.mjs",
+    "test:unit": "node --test \"unit/*/*.test.mjs\"",
+    "test": "node --test \"unit/*/*.test.mjs\" \"test/*/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource-variable/newsreader": "5.3.1",
+    "@types/markdown-it": "^14.2.0",
+    "esbuild": "^0.27.0",
+    "image-size": "^2.4.0",
+    "jsdom": "^31.3.0",
+    "markdown-it": "14.4.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/view": "^6.44.5",
+    "valibot": "^1.6.0"
+  }
+}

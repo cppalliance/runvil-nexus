@@ -6,7 +6,7 @@
 
 Select **Docs** in the header or open [the local guide](http://localhost:18080/docs/). Anyone who can reach the server can read the guide. The examples are simulations and use no account data.
 
-Edit the chapter text in `design/*.md` and the chapter order, introductions and sample conversations in `web/docs/chapters.mjs`. Keep hero images in `design/images/` as JPEGs. From `web/`, run `npm ci` once and `npm run docs` to regenerate the static pages, search index and Rust asset map. The web build runs this step automatically. Rebuild Nexus to embed changes in the executable.
+Edit the chapter text in `design/*.md` and the chapter order, introductions and sample conversations in `ui/docs/chapters.mjs`. Keep hero images in `design/images/` as JPEGs. From `ui/`, run `npm ci` once and `npm run docs` to regenerate the static pages, search index and Rust asset map. The UI build runs this step automatically. Rebuild Nexus to embed changes in the executable.
 
 ## Start on Windows
 

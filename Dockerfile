@@ -1,20 +1,20 @@
-FROM node:24-bookworm-slim AS web
-WORKDIR /app/web
-COPY web/package*.json ./
+FROM node:24-bookworm-slim AS ui
+WORKDIR /app/ui
+COPY ui/package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY web/ ./
+COPY ui/ ./
 COPY design/ /app/design/
 RUN npm run build
 
 FROM rust:1-bookworm AS build
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
-COPY src ./src
+COPY crates ./crates
 COPY migrations ./migrations
-COPY --from=web /app/web/src ./web/src
-COPY --from=web /app/web/dist ./web/dist
-COPY --from=web /app/web/hero.jpg ./web/hero.jpg
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/app/target cargo build --release --locked && cp target/release/nexus /nexus
+COPY --from=ui /app/ui/src ./ui/src
+COPY --from=ui /app/ui/dist ./ui/dist
+COPY --from=ui /app/ui/hero.jpg ./ui/hero.jpg
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/app/target cargo build --release --locked -p nexus-server && cp target/release/nexus /nexus
 
 FROM debian:bookworm-slim
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

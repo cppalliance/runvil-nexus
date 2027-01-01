@@ -1,0 +1,63 @@
+.badge.accepted {
+  color: var(--green);
+}
+.problem,
+.badge.failed,
+.badge.expired,
+.badge.revoked {
+  color: var(--red);
+}
+.draft {
+  color: var(--accent);
+  font-weight: 600;
+}
+#invite {
+  align-items: flex-end;
+}
+#invite .grow {
+  min-width: min(100%, 220px);
+}
+#mail {
+  max-width: 460px;
+}
+.mail-setup ol {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+.mail-setup li + li {
+  margin-top: 12px;
+}
+.mail-setup li small {
+  margin-top: 3px;
+}
+.mail-setup .setup-result:empty {
+  display: none;
+}
+.mail-setup .file {
+  min-height: 42px;
+}
+#mail select {
+  color: var(--text);
+  background: var(--deep);
+  padding: 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+}
+.invite-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.1fr;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+}
+@media (max-width: 800px) {
+  .invite-row {
+    grid-template-columns: 1fr;
+  }
+  .invite-row .end {
+    justify-content: flex-start;
+  }
+}

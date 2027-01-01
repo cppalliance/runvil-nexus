@@ -1,0 +1,78 @@
+/* Runvil Nexus, Amber & Steel — Root stylesheet hub defining cascade layers and importing every feature sheet. */
+@layer reset, theme, app, workspace, shell;
+
+@import "./shell/base.css" layer(app);
+@import "./auth/auth.css" layer(app);
+@import "./account/account.css" layer(app);
+@import "./people/people.css" layer(app);
+@import "./admin/admin.css" layer(app);
+@import "./invitations/invitations.css" layer(app);
+@import "./workspace/workspace.css" layer(workspace);
+@import "./shell/shell.css" layer(shell);
+
+@layer reset {
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.1px);
+    background-size: 22px 22px;
+    min-height: 100vh;
+  }
+  h1,
+  h2,
+  p,
+  dl {
+    margin: 0;
+  }
+}
+
+@layer theme {
+  :root {
+    color-scheme: dark;
+    --bg: #0e1013;
+    --surface: #16181c;
+    --deep: #111316;
+    --raised: #202329;
+    --text: #f0f0f0;
+    --sub: #bdc0c5;
+    --dim: #a1a5ad;
+    --line: #303339;
+    --edge: #42454b;
+    --accent: #e4b570;
+    --ink: #281c0a;
+    --green: #66ca8b;
+    --red: #ff9e92;
+    --shadow: #0005;
+    --dot: #f0f0f013;
+    --mono: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
+    font:
+      14px/1.55 -apple-system,
+      BlinkMacSystemFont,
+      Inter,
+      "Segoe UI",
+      sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    accent-color: var(--accent);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f3ee;
+    --surface: #fff;
+    --deep: #eeebe5;
+    --raised: #faf9f6;
+    --text: #252623;
+    --sub: #545655;
+    --dim: #646561;
+    --line: #dedbd4;
+    --edge: #d0ccc4;
+    --accent: #88500e;
+    --ink: #fffbf3;
+    --green: #21683f;
+    --red: #a83628;
+    --shadow: #4d341319;
+    --dot: #23241e20;
+  }
+}

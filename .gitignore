@@ -1,7 +1,8 @@
 /target/
-/web/node_modules/
-/web/dist/
+/ui/node_modules/
+/ui/dist/
 /plans/mockups/nexus.html
+/mockup/
 .env
 .env.*
 !.env.example
