@@ -1,4 +1,4 @@
-// Scope: Manage WebRTC mesh peer connections (up to 7 peers), low-res face-crop capture, and Web Audio speaking detection.
+// Scope: Manage WebRTC mesh peer connections (up to 7 peers) with Perfect Negotiation, face-crop capture, and speaking detection.
 // Excludes: Rendering presence tiles belongs to studio/presence-strip and WebSocket framing belongs to studio/studio.
 
 import type { SlotSummary } from "../transport/schemas";
@@ -39,6 +39,9 @@ interface PeerEntry {
   pc: RTCPeerConnection;
   pendingIce: RTCIceCandidateInit[];
   stream: MediaStream | null;
+  makingOffer: boolean;
+  ignoreOffer: boolean;
+  needsOffer: boolean;
 }
 
 export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
@@ -57,6 +60,7 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
   let disposed = false;
 
   const hasRtc = (): boolean => typeof RTCPeerConnection !== "undefined";
+  const isPolite = (peerId: number): boolean => options.selfId > peerId;
 
   function recomputeDegraded(): void {
     let anyDegraded = false;
@@ -130,18 +134,49 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
     }
   }
 
-  function attachLocalTracks(pc: RTCPeerConnection): void {
-    if (!local) return;
+  function attachLocalTracks(pc: RTCPeerConnection): boolean {
+    if (!local) return false;
     const existing = new Set(
       pc
         .getSenders()
         .map((s) => s.track)
         .filter((t): t is MediaStreamTrack => t !== null),
     );
+    let added = false;
     for (const track of local.getTracks()) {
       if (!existing.has(track)) {
         pc.addTrack(track, local);
+        added = true;
       }
+    }
+    return added;
+  }
+
+  async function sendOffer(memberId: number, entry: PeerEntry): Promise<void> {
+    if (disposed) return;
+    if (entry.makingOffer || entry.pc.signalingState !== "stable") {
+      entry.needsOffer = true;
+      return;
+    }
+    entry.needsOffer = false;
+    entry.makingOffer = true;
+    try {
+      const offer = await entry.pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      if (entry.pc.signalingState !== "stable" || disposed) {
+        entry.needsOffer = true;
+        return;
+      }
+      await entry.pc.setLocalDescription(offer);
+      if (entry.pc.localDescription) {
+        options.sendSignal(memberId, "offer", entry.pc.localDescription.toJSON());
+      }
+    } catch {
+      /* Peer may have disconnected mid-negotiation. */
+    } finally {
+      entry.makingOffer = false;
     }
   }
 
@@ -151,38 +186,49 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
     if (existing) return existing;
 
     const pc = new RTCPeerConnection({ iceServers: options.iceServers });
-    const entry: PeerEntry = { pc, pendingIce: [], stream: null };
+    const entry: PeerEntry = {
+      pc,
+      pendingIce: [],
+      stream: null,
+      makingOffer: false,
+      ignoreOffer: false,
+      needsOffer: false,
+    };
     peers.set(memberId, entry);
 
     attachLocalTracks(pc);
 
+    pc.onnegotiationneeded = () => {
+      void sendOffer(memberId, entry);
+    };
     pc.onicecandidate = (event) => {
       if (event.candidate && !disposed) {
         options.sendSignal(memberId, "ice", event.candidate.toJSON());
       }
     };
     pc.ontrack = (event) => {
-      const stream = event.streams[0] ?? new MediaStream([event.track]);
-      entry.stream = stream;
-      options.onRemoteStream(memberId, stream);
+      // Accumulate audio and video tracks into one persistent MediaStream per peer.
+      if (!entry.stream) {
+        entry.stream =
+          typeof MediaStream !== "undefined"
+            ? new MediaStream()
+            : (event.streams[0] ?? null);
+      }
+      if (entry.stream) {
+        const tracks =
+          event.streams[0]?.getTracks().length
+            ? event.streams[0].getTracks()
+            : [event.track];
+        for (const track of tracks) {
+          if (!entry.stream.getTracks().some((t) => t.id === track.id)) {
+            entry.stream.addTrack(track);
+          }
+        }
+        options.onRemoteStream(memberId, entry.stream);
+      }
     };
     pc.oniceconnectionstatechange = () => recomputeDegraded();
     return entry;
-  }
-
-  async function sendOffer(memberId: number, entry: PeerEntry): Promise<void> {
-    try {
-      const offer = await entry.pc.createOffer({
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: true,
-      });
-      await entry.pc.setLocalDescription(offer);
-      if (entry.pc.localDescription) {
-        options.sendSignal(memberId, "offer", entry.pc.localDescription.toJSON());
-      }
-    } catch {
-      /* Peer may have disconnected mid-negotiation. */
-    }
   }
 
   function closePeer(memberId: number): void {
@@ -197,9 +243,8 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
   async function renegotiateAll(): Promise<void> {
     for (const [memberId, entry] of peers.entries()) {
       attachLocalTracks(entry.pc);
-      if (options.selfId < memberId) {
-        await sendOffer(memberId, entry);
-      }
+      // Every peer renegotiates when adding local media; Perfect Negotiation resolves glare.
+      await sendOffer(memberId, entry);
     }
   }
 
@@ -296,14 +341,24 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
       if (!hasRtc() || disposed) return;
       const entry = ensurePeer(fromMember);
       if (!entry) return;
+      const polite = isPolite(fromMember);
       try {
         if (kind === "offer") {
+          const offerCollision =
+            entry.makingOffer || entry.pc.signalingState !== "stable";
+          entry.ignoreOffer = !polite && offerCollision;
+          if (entry.ignoreOffer) return;
+
+          if (offerCollision) {
+            await entry.pc.setLocalDescription({ type: "rollback" });
+          }
           await entry.pc.setRemoteDescription(
             payload as RTCSessionDescriptionInit,
           );
           for (const ice of entry.pendingIce.splice(0)) {
             await entry.pc.addIceCandidate(ice);
           }
+          attachLocalTracks(entry.pc);
           const answer = await entry.pc.createAnswer();
           await entry.pc.setLocalDescription(answer);
           if (entry.pc.localDescription) {
@@ -313,6 +368,9 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
               entry.pc.localDescription.toJSON(),
             );
           }
+          if (entry.needsOffer) {
+            void sendOffer(fromMember, entry);
+          }
         } else if (kind === "answer") {
           if (entry.pc.signalingState === "have-local-offer") {
             await entry.pc.setRemoteDescription(
@@ -321,8 +379,12 @@ export function createRtcMesh(options: RtcMeshOptions): RtcMeshController {
             for (const ice of entry.pendingIce.splice(0)) {
               await entry.pc.addIceCandidate(ice);
             }
+            if (entry.needsOffer) {
+              void sendOffer(fromMember, entry);
+            }
           }
         } else if (kind === "ice") {
+          if (entry.ignoreOffer) return;
           const candidate = payload as RTCIceCandidateInit;
           if (entry.pc.remoteDescription) {
             await entry.pc.addIceCandidate(candidate);

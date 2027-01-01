@@ -1,4 +1,4 @@
-// Scope: Render the locked compact 1:1 8-slot presence strip, 2x2 square control tile, and shrink-to-fit sizing.
+// Scope: Render and incrementally update the locked compact 1:1 8-slot presence strip without resetting active media elements.
 // Excludes: WebRTC session negotiation belongs to studio/rtc-mesh and shared bundles belong to studio/bundle-view.
 
 import type { SlotSummary } from "../transport/schemas";
@@ -77,19 +77,11 @@ export function applyStripFit(
   strip.classList.toggle("st-micro-ctrl", size < 54);
 }
 
-export function renderPresenceStrip(
-  container: HTMLElement,
+function updateControlTile(
+  ctrl: HTMLElement,
   state: StripRenderState,
   handlers: StripHandlers,
 ): void {
-  container.className =
-    state.axis === "vertical" ? "st-strip st-vertical" : "st-strip";
-  container.replaceChildren();
-
-  // Square 2x2 control tile at the front of the strip.
-  const ctrl = document.createElement("div");
-  ctrl.className = "st-ctrl-tile";
-  ctrl.setAttribute("aria-label", "Room controls");
   const camActive = state.mediaActive && !state.selfCamOff;
   ctrl.innerHTML = `
     <button type="button" class="st-ctrl-btn ${state.selfMuted ? "st-off" : ""}" data-st="mic" title="${state.selfMuted ? "Unmute microphone" : "Mute microphone"}" aria-label="${state.selfMuted ? "Unmute microphone" : "Mute microphone"}">
@@ -137,80 +129,91 @@ export function renderPresenceStrip(
     "click",
     handlers.onToggleAxis,
   );
-  container.append(ctrl);
+}
 
-  // Render all 8 reserved slots without slot numbers.
-  const ordered = Array.from({ length: 8 }, (_, idx) => {
-    const slotNum = idx + 1;
-    return (
-      state.slots.find((s) => s.slot === slotNum) ?? {
-        slot: slotNum,
-        member_id: null,
-        name: null,
-        avatar: null,
-        connected: false,
-        muted: false,
-        cam_off: false,
-        speaking: false,
-        degraded: false,
-        viewing_bundle: null,
-      }
-    );
-  });
+function syncTile(
+  tile: HTMLElement,
+  slot: SlotSummary,
+  state: StripRenderState,
+): void {
+  if (slot.member_id === null || !slot.name) {
+    tile.className = "st-tile st-empty";
+    tile.setAttribute("aria-label", "Open room slot");
+    if (tile.childElementCount > 0) tile.replaceChildren();
+    tile.dataset.feedMode = "empty";
+    return;
+  }
 
-  for (const slot of ordered) {
-    const tile = document.createElement("div");
-
-    if (slot.member_id === null || !slot.name) {
-      tile.className = "st-tile st-empty";
-      tile.setAttribute("aria-label", "Open room slot");
-      container.append(tile);
-      continue;
-    }
-
-    if (!slot.connected) {
-      tile.className = "st-tile st-gone";
-      tile.setAttribute("aria-label", `${slot.name}, disconnected`);
+  if (!slot.connected) {
+    tile.className = "st-tile st-gone";
+    tile.setAttribute("aria-label", `${slot.name}, disconnected`);
+    if (tile.dataset.feedMode !== "gone" || tile.dataset.member !== String(slot.member_id)) {
       tile.innerHTML = `<div class="st-meta"><span class="st-name">${escapeHtml(slot.name)}</span></div>`;
-      container.append(tile);
-      continue;
+      tile.dataset.feedMode = "gone";
+      tile.dataset.member = String(slot.member_id);
     }
+    return;
+  }
 
-    const isSelf = slot.member_id === state.selfId;
-    const stream = state.getStream(slot.member_id);
-    const hasVideo =
-      stream !== null &&
-      !slot.cam_off &&
-      stream.getVideoTracks().some((t) => t.readyState === "live" && t.enabled);
+  const isSelf = slot.member_id === state.selfId;
+  const stream = state.getStream(slot.member_id);
+  const hasVideo =
+    stream !== null &&
+    !slot.cam_off &&
+    stream.getVideoTracks().some((t) => t.readyState === "live" && t.enabled);
 
-    tile.className = "st-tile st-live";
-    if (slot.speaking) tile.classList.add("st-is-speaking");
-    if (slot.degraded) tile.classList.add("st-lag");
-    if (slot.cam_off && !hasVideo) tile.classList.add("st-cam-off");
-    tile.setAttribute(
-      "aria-label",
-      `${slot.name}${slot.speaking ? ", speaking" : ""}${slot.muted ? ", muted" : ""}`,
-    );
+  tile.className = "st-tile st-live";
+  if (slot.speaking) tile.classList.add("st-is-speaking");
+  if (slot.degraded) tile.classList.add("st-lag");
+  if (slot.cam_off && !hasVideo) tile.classList.add("st-cam-off");
+  tile.setAttribute(
+    "aria-label",
+    `${slot.name}${slot.speaking ? ", speaking" : ""}${slot.muted ? ", muted" : ""}`,
+  );
 
-    const feed = document.createElement("div");
+  // Ensure persistent structure: .st-feed, optional .st-lag-overlay, .st-meta
+  let feed = tile.querySelector<HTMLElement>(":scope > .st-feed");
+  let meta = tile.querySelector<HTMLElement>(":scope > .st-meta");
+  if (!feed || !meta) {
+    tile.replaceChildren();
+    feed = document.createElement("div");
     feed.className = "st-feed";
+    meta = document.createElement("div");
+    meta.className = "st-meta";
+    tile.append(feed, meta);
+  }
 
-    if (hasVideo && stream) {
+  const desiredMode = hasVideo
+    ? `video:${slot.member_id}`
+    : `static:${slot.member_id}:${slot.cam_off ? "off" : (slot.avatar ?? "init")}:${stream ? "audio" : "none"}`;
+
+  if (hasVideo && stream) {
+    const existingVideo = feed.querySelector<HTMLVideoElement>("video");
+    if (existingVideo && existingVideo.srcObject === stream) {
+      existingVideo.muted = isSelf || state.selfDeafened;
+    } else {
       const video = document.createElement("video");
       video.autoplay = true;
       video.playsInline = true;
       video.muted = isSelf || state.selfDeafened;
       video.srcObject = stream;
       if (isSelf) video.className = "st-mirror";
-      feed.append(video);
+      feed.replaceChildren(video);
+      void video.play?.().catch(() => {});
+    }
+  } else {
+    const existingAudio = feed.querySelector<HTMLAudioElement>("audio");
+    if (tile.dataset.feedMode === desiredMode && existingAudio && existingAudio.srcObject === stream) {
+      existingAudio.muted = state.selfDeafened;
     } else {
+      feed.replaceChildren();
       if (stream && !isSelf) {
-        // Audio-only peer still needs an attached <audio> sink.
         const audio = document.createElement("audio");
         audio.autoplay = true;
         audio.muted = state.selfDeafened;
         audio.srcObject = stream;
         feed.append(audio);
+        void audio.play?.().catch(() => {});
       }
       if (!slot.cam_off && slot.avatar) {
         const img = document.createElement("img");
@@ -227,28 +230,72 @@ export function renderPresenceStrip(
         feed.append(fallback);
       }
     }
-    tile.append(feed);
+  }
+  tile.dataset.feedMode = desiredMode;
+  tile.dataset.member = String(slot.member_id);
 
-    if (slot.degraded) {
-      const lag = document.createElement("div");
-      lag.className = "st-lag-overlay";
-      lag.setAttribute("aria-hidden", "true");
-      lag.innerHTML = `<svg viewBox="0 0 24 24">
-        <path d="M5 12.55a11 11 0 0 1 5.17-2.39"/>
-        <path d="M1.42 9a16 16 0 0 1 4.7-2.88"/>
-        <path d="M10.71 5.05A16 16 0 0 1 22.58 9"/>
-        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/>
-        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
-        <line x1="12" y1="20" x2="12.01" y2="20"/>
-        <line x1="2" y1="2" x2="22" y2="22"/>
-      </svg>`;
-      tile.append(lag);
+  // Sync degraded signal overlay without disturbing .st-feed.
+  const existingLag = tile.querySelector<HTMLElement>(":scope > .st-lag-overlay");
+  if (slot.degraded && !existingLag) {
+    const lag = document.createElement("div");
+    lag.className = "st-lag-overlay";
+    lag.setAttribute("aria-hidden", "true");
+    lag.innerHTML = `<svg viewBox="0 0 24 24">
+      <path d="M5 12.55a11 11 0 0 1 5.17-2.39"/>
+      <path d="M1.42 9a16 16 0 0 1 4.7-2.88"/>
+      <path d="M10.71 5.05A16 16 0 0 1 22.58 9"/>
+      <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/>
+      <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+      <line x1="12" y1="20" x2="12.01" y2="20"/>
+      <line x1="2" y1="2" x2="22" y2="22"/>
+    </svg>`;
+    tile.insertBefore(lag, meta);
+  } else if (!slot.degraded && existingLag) {
+    existingLag.remove();
+  }
+
+  meta.innerHTML = `<span class="st-name">${escapeHtml(slot.name)}</span><span class="st-state">${stateIcon(slot)}</span>`;
+}
+
+export function renderPresenceStrip(
+  container: HTMLElement,
+  state: StripRenderState,
+  handlers: StripHandlers,
+): void {
+  container.classList.add("st-strip");
+  container.classList.toggle("st-vertical", state.axis === "vertical");
+
+  let ctrl = container.querySelector<HTMLElement>(":scope > .st-ctrl-tile");
+  if (!ctrl) {
+    ctrl = document.createElement("div");
+    ctrl.className = "st-ctrl-tile";
+    ctrl.setAttribute("aria-label", "Room controls");
+    container.prepend(ctrl);
+  }
+  updateControlTile(ctrl, state, handlers);
+
+  for (let slotNum = 1; slotNum <= 8; slotNum++) {
+    const slot = state.slots.find((s) => s.slot === slotNum) ?? {
+      slot: slotNum,
+      member_id: null,
+      name: null,
+      avatar: null,
+      connected: false,
+      muted: false,
+      cam_off: false,
+      speaking: false,
+      degraded: false,
+      viewing_bundle: null,
+    };
+    let tile = container.querySelector<HTMLElement>(
+      `:scope > .st-tile[data-slot="${slotNum}"]`,
+    );
+    if (!tile) {
+      tile = document.createElement("div");
+      tile.className = "st-tile";
+      tile.dataset.slot = String(slotNum);
+      container.append(tile);
     }
-
-    const meta = document.createElement("div");
-    meta.className = "st-meta";
-    meta.innerHTML = `<span class="st-name">${escapeHtml(slot.name)}</span><span class="st-state">${stateIcon(slot)}</span>`;
-    tile.append(meta);
-    container.append(tile);
+    syncTile(tile, slot, state);
   }
 }
