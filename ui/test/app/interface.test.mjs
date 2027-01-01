@@ -66,6 +66,9 @@ async function runScenario(routePath, user, exercise) {
   });
   const q = (s) => w.document.querySelector(s);
   w.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    send() {}
     close() {}
   };
   w.matchMedia = () => ({ matches: false });
@@ -102,6 +105,69 @@ async function runScenario(routePath, user, exercise) {
         domains: ["example.org", "*.example.org"],
         origin: w.location.origin,
         events: [],
+      });
+    }
+    if (url === "/api/v1/admin/inference") {
+      return Response.json({
+        configured: false,
+        enabled: false,
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o-mini",
+        daily_limit: 50,
+      });
+    }
+    if (url === "/api/v1/studio/room") {
+      return Response.json({
+        slots: Array.from({ length: 8 }, (_, idx) => ({
+          slot: idx + 1,
+          member_id: idx === 0 ? 1 : null,
+          name: idx === 0 ? "Owner" : null,
+          avatar: null,
+          connected: idx === 0,
+          muted: false,
+          cam_off: false,
+          speaking: false,
+          degraded: false,
+          viewing_bundle: null,
+        })),
+        ice_servers: [],
+      });
+    }
+    if (url === "/api/v1/studio/bundles") {
+      if (!data) return Response.json([]);
+      return Response.json({ id: 7, head_revision: 1 });
+    }
+    if (url === "/api/v1/studio/bundles/7") {
+      return Response.json({
+        id: 7,
+        name: "Refactor: Presence Signaling",
+        owner: 1,
+        owner_name: "Owner",
+        head_revision_id: 1,
+        timeline: [
+          {
+            node_id: "r1",
+            db_id: 1,
+            kind: "commit",
+            status: "head",
+            branch: 0,
+            parent: null,
+            base_revision_id: null,
+            title: "Initial published bundle",
+            description: "",
+            author: 1,
+            author_name: "Owner",
+            created,
+            primary_file: "refactor-plan.md",
+            files: [{ path: "refactor-plan.md", body: "# Presence" }],
+            diffs: {
+              "refactor-plan.md": [{ t: "add", ln: 1, s: "# Presence" }],
+            },
+          },
+        ],
+        viewers: [{ id: 1, name: "Owner", avatar: null }],
+        messages: [],
+        inference_configured: false,
       });
     }
     if (url === "/api/v1/invitations") {
@@ -313,6 +379,22 @@ describe("SPA interface", () => {
         "/auth/login/github",
         { link: false, invite: "abc" },
       ]);
+    });
+  });
+
+  it("renders the 8-slot Studio strip and publishes a sample bundle on Home", async () => {
+    await runScenario("/", owner, async (q) => {
+      assert.equal(q(".st-strip").querySelectorAll(".st-tile").length, 8);
+      assert(q(".st-ctrl-tile"));
+      assert(q("#st-drop-card"));
+      q("#st-sample-bundle").click();
+      assert.equal(q("#st-bundle-name").value, "Refactor: Presence Signaling");
+      q("#st-publish-btn").click();
+      await wait();
+      assert.equal(calls.at(-1)[0], "/api/v1/studio/bundles");
+      assert.match(q(".st-bundle-title").textContent, /Refactor: Presence Signaling/);
+      assert(q(".st-log-drawer"));
+      assert(q(".st-viewer-av"));
     });
   });
 });

@@ -8,6 +8,7 @@
 @import "./admin/admin.css" layer(app);
 @import "./invitations/invitations.css" layer(app);
 @import "./workspace/workspace.css" layer(workspace);
+@import "./studio/studio.css" layer(workspace);
 @import "./shell/shell.css" layer(shell);
 
 @layer reset {

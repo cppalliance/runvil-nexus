@@ -26,8 +26,15 @@ import { copyText } from "./shell/clipboard";
 import { confirmDialog, escapeHtml, queryRequired } from "./shell/dom";
 import { icon, logos, providerLabel } from "./shell/icons";
 import { loadTheme, toggleTheme } from "./shell/theme";
-import { api } from "./transport/client";
-import type { Inbox, Person, Session, Settings } from "./transport/schemas";
+import { mountStudio, type StudioController } from "./studio/studio";
+import { api, studioApi } from "./transport/client";
+import type {
+  Inbox,
+  InferenceSettings,
+  Person,
+  Session,
+  Settings,
+} from "./transport/schemas";
 import {
   isWorkspaceRoute,
   mountWorkspace,
@@ -48,9 +55,11 @@ const initialFailure = initialUrl.searchParams.get("error");
 history.replaceState({}, "", location.pathname);
 
 let currentWorkspace: WorkspaceController | undefined;
+let currentStudio: StudioController | undefined;
 let session: Session;
 let inbox: Inbox;
 let settings: Settings;
+let inferenceSettings: InferenceSettings | null = null;
 let people: Person[] = [];
 let page = location.pathname.slice(1);
 let filter = "all";
@@ -93,8 +102,13 @@ function paintPeopleRows(): void {
   listEl.innerHTML = renderDirectoryRows(session, people, filter, search);
 }
 
+function isStudioRoute(route: string): boolean {
+  return route === "home" || /^bundle\/[1-9]\d{0,9}$/.test(route);
+}
+
 async function navigate(target: string, push = true): Promise<void> {
   if (currentWorkspace && !(await currentWorkspace.leave())) return;
+  if (currentStudio && !(await currentStudio.leave())) return;
   const path = target === "home" ? "/" : "/" + target;
   if (push) history.pushState({}, "", path);
   page = target;
@@ -103,11 +117,13 @@ async function navigate(target: string, push = true): Promise<void> {
 }
 
 function draw(): void {
-  if (currentWorkspace && noticeEl.querySelector("button")) {
+  if ((currentWorkspace || currentStudio) && noticeEl.querySelector("button")) {
     noticeEl.hidden = true;
   }
   currentWorkspace?.dispose();
   currentWorkspace = undefined;
+  currentStudio?.dispose();
+  currentStudio = undefined;
 
   const user = session.user;
   const active =
@@ -135,7 +151,7 @@ function draw(): void {
         ]
           .map(
             (slug) =>
-              `<a data-nav="${slug}" href="/${slug === "home" ? "" : slug}" aria-current="${page === slug || (slug === "inbox" && page.startsWith("inbox/")) ? "page" : "false"}">${icon(slug)}${
+              `<a data-nav="${slug}" href="/${slug === "home" ? "" : slug}" aria-current="${page === slug || (slug === "home" && page.startsWith("bundle/")) || (slug === "inbox" && page.startsWith("inbox/")) ? "page" : "false"}">${icon(slug)}${
                 slug === "home"
                   ? "Home"
                   : slug === "inbox"
@@ -170,20 +186,37 @@ function draw(): void {
             session.configured || session.demo,
           )
         : page === "admin"
-          ? renderAdminView(session, settings, people, inbox)
+          ? renderAdminView(session, settings, people, inbox, inferenceSettings)
           : page === "account"
             ? renderAccountView(session, user)
-            : isWorkspaceRoute(page)
-              ? '<div id="workspace">Loading workspace…</div>'
-              : renderDirectoryView(session, user, people, filter, search);
+            : isStudioRoute(page)
+              ? '<div id="studio">Loading Studio…</div>'
+              : isWorkspaceRoute(page)
+                ? '<div id="workspace">Loading workspace…</div>'
+                : renderDirectoryView(session, user, people, filter, search);
     mainMarkup = `<main tabindex="-1" class="content">${demoBanner}${content}</main>`;
   }
 
   appRoot.innerHTML = renderBrandHeader() + navMarkup + mainMarkup;
 
   if (active && user) {
+    if (isStudioRoute(page)) {
+      const studioRoot = document.querySelector<HTMLElement>("#studio");
+      const bundleId = page.startsWith("bundle/")
+        ? Number(page.split("/")[1]) || null
+        : null;
+      if (studioRoot) {
+        currentStudio = mountStudio(
+          studioRoot,
+          user.id,
+          user.admin,
+          bundleId,
+          notify,
+        );
+      }
+    }
     currentWorkspace = mountWorkspace(
-      page,
+      isStudioRoute(page) ? "people" : page,
       user.id,
       renderAvatar,
       notify,
@@ -222,7 +255,8 @@ async function reload(): Promise<void> {
         ? "join"
         : "";
   } else if (
-    (!isWorkspaceRoute(page) &&
+    (!isStudioRoute(page) &&
+      !isWorkspaceRoute(page) &&
       !["account", "people", "admin", "invitations"].includes(page)) ||
     (page === "invitations" && !user.admin && !user.operator) ||
     (page === "admin" && !user.admin)
@@ -236,13 +270,17 @@ async function reload(): Promise<void> {
     inbox = received;
   }
   if (page === "people" || page === "admin") {
-    const [directory, config] = await Promise.all([
+    const [directory, config, inf] = await Promise.all([
       api.people(next.user?.admin === true),
       page === "admin" ? api.settings() : Promise.resolve(null),
+      page === "admin"
+        ? studioApi.getInference().catch(() => null)
+        : Promise.resolve(null),
     ]);
     if (generation !== epoch) return;
     people = directory;
     if (config) settings = config;
+    inferenceSettings = inf;
   }
 
   const path = page === "home" ? "/" : "/" + page;
@@ -336,6 +374,22 @@ async function handleAction(
     }
     return;
   }
+  if (el.id === "disconnect-inference") {
+    if (
+      await ask(
+        "Disconnect web inference?",
+        "Web members will still be able to discuss bundles and export patches.",
+        "Disconnect",
+      )
+    ) {
+      await saveAndReload(
+        "/api/v1/admin/inference",
+        null,
+        "Web inference disconnected.",
+      );
+    }
+    return;
+  }
   if (d.invite) {
     const item = inbox.items.find((i) => i.id === Number(d.id));
     if (d.invite === "again") {
@@ -387,6 +441,7 @@ async function handleAction(
     await reload();
   } else if (el.id === "out" || el.hasAttribute("data-logout")) {
     if (currentWorkspace && !(await currentWorkspace.leave())) return;
+    if (currentStudio && !(await currentStudio.leave())) return;
     operatorToken = null;
     await saveAndReload("/auth/logout", {}, "Signed out of Nexus.");
   } else if (el.id === "claim") {
@@ -631,6 +686,18 @@ appRoot.addEventListener("submit", (event) => {
         "/api/v1/me",
         { name: values.get("name"), avatar: avatarData },
         "Profile saved.",
+      );
+    } else if (form.id === "inference-form") {
+      await saveAndReload(
+        "/api/v1/admin/inference",
+        {
+          enabled: values.has("enabled"),
+          base_url: String(values.get("base_url")).trim(),
+          model: String(values.get("model")).trim(),
+          api_key: String(values.get("api_key") ?? ""),
+          daily_limit: Number(values.get("daily_limit")),
+        },
+        "Web inference settings saved.",
       );
     }
   }, form.querySelector<HTMLButtonElement>("button:not([type=button])"));

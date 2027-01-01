@@ -214,9 +214,15 @@ export const slotSummarySchema = v.object({
   viewing_bundle: v.nullable(num),
 });
 
+export const iceServerSchema = v.object({
+  urls: v.union([text, strings]),
+  username: v.optional(text),
+  credential: v.optional(text),
+});
+
 export const studioRoomSchema = v.object({
   slots: v.array(slotSummarySchema),
-  ice_servers: v.array(v.looseObject({})),
+  ice_servers: v.array(iceServerSchema),
 });
 
 export const bundleFileSchema = v.object({
