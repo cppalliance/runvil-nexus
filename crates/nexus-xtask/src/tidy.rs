@@ -9,9 +9,20 @@ use crate::manifest::dependency_tables;
 /// Tier 0: vocabulary crates (no internal workspace dependencies).
 const VOCABULARY: &[&str] = &["nexus-core"];
 /// Tier 1: capability services (depend on vocabulary only).
-const SERVICES: &[&str] = &["nexus-crypto", "nexus-db", "nexus-mail", "nexus-oauth"];
+const SERVICES: &[&str] = &[
+    "nexus-crypto",
+    "nexus-db",
+    "nexus-inference",
+    "nexus-mail",
+    "nexus-oauth",
+];
 /// Tier 2: domain features (depend on vocabulary and services only; isolated from peers).
-const FEATURES: &[&str] = &["nexus-accounts", "nexus-invitations", "nexus-workspace"];
+const FEATURES: &[&str] = &[
+    "nexus-accounts",
+    "nexus-invitations",
+    "nexus-studio",
+    "nexus-workspace",
+];
 /// Tier 3: server & binary (may depend on all lower tiers).
 const SERVER: &[&str] = &["nexus-server"];
 /// Meta tooling crate (depends on zero product crates).

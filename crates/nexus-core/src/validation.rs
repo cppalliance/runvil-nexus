@@ -5,7 +5,7 @@ use std::net::IpAddr;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 use crate::error::{Error, Result};
-use crate::types::{Profile, ProviderCredentials};
+use crate::types::{BundleFile, InferenceConfig, Profile, ProviderCredentials};
 
 /// Normalizes and validates a DNS domain name without wildcards.
 ///
@@ -276,6 +276,116 @@ pub fn validate_github_code(code: &str) -> Result<()> {
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
     {
         return Err(Error::bad("GitHub setup failed."));
+    }
+    Ok(())
+}
+
+/// Validates and trims a shared bundle display name (1 to 120 non-control characters).
+///
+/// # Errors
+/// Returns [`Error`] with [`crate::ErrorKind::BadRequest`] when the bundle name is empty or too long.
+pub fn validate_bundle_name(raw: &str) -> Result<String> {
+    let name = raw.trim();
+    if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
+        return Err(Error::bad("Choose a bundle name of 1 to 120 characters."));
+    }
+    Ok(name.to_owned())
+}
+
+/// Validates a relative file path inside a shared bundle (no root prefix, no `..`, no control chars).
+///
+/// # Errors
+/// Returns [`Error`] with [`crate::ErrorKind::BadRequest`] when the path is unsafe or malformed.
+pub fn validate_bundle_path(raw: &str) -> Result<String> {
+    let normalized = raw.trim().replace('\\', "/");
+    if normalized.is_empty()
+        || normalized.len() > 200
+        || normalized.starts_with('/')
+        || normalized.ends_with('/')
+        || normalized.contains("//")
+        || normalized.contains(char::is_control)
+        || normalized
+            .split('/')
+            .any(|part| part == "." || part == "..")
+    {
+        return Err(Error::bad("Use clean relative filenames inside a bundle."));
+    }
+    Ok(normalized)
+}
+
+/// Validates a bundle file set (1 to 16 unique UTF-8 files, up to 256 KiB each, 1 MiB total).
+///
+/// # Errors
+/// Returns [`Error`] with [`crate::ErrorKind::BadRequest`] on empty lists, duplicates, binary NULs, or size overflow.
+pub fn validate_bundle_files(files: &[BundleFile]) -> Result<Vec<BundleFile>> {
+    if files.is_empty() || files.len() > 16 {
+        return Err(Error::bad("Include between 1 and 16 files in a bundle."));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut total = 0usize;
+    let mut cleaned = Vec::with_capacity(files.len());
+    for file in files {
+        let path = validate_bundle_path(&file.path)?;
+        if !seen.insert(path.clone()) {
+            return Err(Error::bad("Duplicate filename inside bundle."));
+        }
+        if file.body.len() > 262_144 || file.body.contains('\0') {
+            return Err(Error::bad(
+                "Use UTF-8 text files up to 256 KiB without binary data.",
+            ));
+        }
+        total = total.saturating_add(file.body.len());
+        if total > 1_048_576 {
+            return Err(Error::bad("Bundle total size must stay within 1 MiB."));
+        }
+        cleaned.push(BundleFile {
+            path,
+            body: file.body.replace("\r\n", "\n"),
+        });
+    }
+    Ok(cleaned)
+}
+
+/// Validates a patch or commit title and optional description.
+///
+/// # Errors
+/// Returns [`Error`] with [`crate::ErrorKind::BadRequest`] when title or description violates bounds.
+pub fn validate_patch_meta(title: &str, description: &str) -> Result<(String, String)> {
+    let t = title.trim();
+    let d = description.trim();
+    if t.is_empty() || t.chars().count() > 140 || t.chars().any(char::is_control) {
+        return Err(Error::bad("Enter a patch title of 1 to 140 characters."));
+    }
+    if d.chars().count() > 1000 {
+        return Err(Error::bad(
+            "Shorten the patch description to 1000 characters.",
+        ));
+    }
+    Ok((t.to_owned(), d.to_owned()))
+}
+
+/// Validates an admin-configured OpenAI-compatible inference endpoint before saving.
+///
+/// # Errors
+/// Returns [`Error`] with [`crate::ErrorKind::BadRequest`] when URL scheme, model, or limits are invalid.
+pub fn validate_inference_config(cfg: &InferenceConfig, allow_local_http: bool) -> Result<()> {
+    let parsed = url::Url::parse(cfg.base_url.trim())
+        .map_err(|_| Error::bad("Enter a valid HTTPS inference base URL."))?;
+    let is_loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1"));
+    let scheme_ok = parsed.scheme() == "https"
+        || (allow_local_http && is_loopback && parsed.scheme() == "http");
+    if !scheme_ok || parsed.username() != "" || parsed.password().is_some() {
+        return Err(Error::bad("Use an HTTPS inference base URL."));
+    }
+    let model = cfg.model.trim();
+    if model.is_empty() || model.len() > 120 || model.chars().any(char::is_control) {
+        return Err(Error::bad("Enter a model name."));
+    }
+    if cfg.api_key.trim().is_empty() || cfg.api_key.len() > 512 {
+        return Err(Error::bad("Enter an API key."));
+    }
+    if cfg.daily_limit == 0 || cfg.daily_limit > 5000 {
+        return Err(Error::bad("Set a daily limit between 1 and 5000."));
     }
     Ok(())
 }

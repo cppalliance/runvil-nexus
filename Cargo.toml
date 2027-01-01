@@ -14,9 +14,11 @@ nexus-crypto = { path = "crates/nexus-crypto", version = "0.1.0" }
 nexus-db = { path = "crates/nexus-db", version = "0.1.0" }
 nexus-mail = { path = "crates/nexus-mail", version = "0.1.0" }
 nexus-oauth = { path = "crates/nexus-oauth", version = "0.1.0" }
+nexus-inference = { path = "crates/nexus-inference", version = "0.1.0" }
 nexus-accounts = { path = "crates/nexus-accounts", version = "0.1.0" }
 nexus-invitations = { path = "crates/nexus-invitations", version = "0.1.0" }
 nexus-workspace = { path = "crates/nexus-workspace", version = "0.1.0" }
+nexus-studio = { path = "crates/nexus-studio", version = "0.1.0" }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }

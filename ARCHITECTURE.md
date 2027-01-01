@@ -38,9 +38,11 @@ Meta tooling (`crates/nexus-xtask`) sits outside the runtime graph, depends on z
 | `crates/nexus-db` | Tier 1 · Service | PostgreSQL pool, embedded SQLx migrations, advisory lock, audit writes, session lookups. |
 | `crates/nexus-mail` | Tier 1 · Service | Outbound SMTP TLS/STARTTLS transport, sender self-tests, and invitation delivery. |
 | `crates/nexus-oauth` | Tier 1 · Service | External OIDC discovery/exchange, GitHub/Facebook OAuth, Apple ES256 client secrets, GitHub manifest conversion. |
+| `crates/nexus-inference` | Tier 1 · Service | Outbound OpenAI-compatible chat completions for optional admin-enabled web inference. |
 | `crates/nexus-accounts` | Tier 2 · Feature | Member admission, directory reads, profile updates, provider credential storage, sessions, login attempts. |
 | `crates/nexus-invitations` | Tier 2 · Feature | 24-hour single-use invitations, SMTP sender persistence, revocation, redemption validation. |
 | `crates/nexus-workspace` | Tier 2 · Feature | Private Markdown drafts, optimistic saves, immutable editions, sharing, discussions, live presence hub. |
+| `crates/nexus-studio` | Tier 2 · Feature | 8-slot presence room hub, WebRTC signaling relay, multi-file shared bundles, timeline forks, and bundle assistant. |
 | `crates/nexus-server` | Tier 3 · Server | `axum` router grouped by deadline policy, browser checks, CSP nonces, embedded assets, `nexus` binary. |
 | `crates/nexus-xtask` | Meta · Tooling | Structural verification for crate tiers, lints, `//! ## Invariants`, `AGENTS.md`, and UI hygiene. |
 | `migrations/` | Schema | LF-only SQLx migrations verified by byte checksum in release tests. |

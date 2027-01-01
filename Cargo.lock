@@ -1521,6 +1521,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-inference"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nexus-invitations"
 version = "0.1.0"
 dependencies = [
@@ -1575,6 +1585,20 @@ dependencies = [
  "tokio",
  "tower",
  "url",
+]
+
+[[package]]
+name = "nexus-studio"
+version = "0.1.0"
+dependencies = [
+ "nexus-core",
+ "nexus-crypto",
+ "nexus-db",
+ "nexus-inference",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]

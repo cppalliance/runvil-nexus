@@ -88,3 +88,39 @@ impl std::fmt::Debug for MailConfig {
             .finish()
     }
 }
+
+/// One UTF-8 text file inside an immutable shared bundle snapshot or patch proposal.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct BundleFile {
+    /// Clean relative path (e.g. `refactor-plan.md` or `src/workspace/live.rs`).
+    pub path: String,
+    /// UTF-8 file contents.
+    pub body: String,
+}
+
+/// Optional admin-configured OpenAI-compatible inference settings stored encrypted in PostgreSQL.
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct InferenceConfig {
+    /// Base URL without trailing slash (e.g. `https://api.openai.com/v1`).
+    pub base_url: String,
+    /// Bearer API key stored sealed on the server.
+    pub api_key: String,
+    /// Approved model slug offered to web members.
+    pub model: String,
+    /// Maximum assistant requests allowed per member per UTC day.
+    pub daily_limit: u32,
+    /// Explicit admin opt-in switch; `false` disables server inference.
+    pub enabled: bool,
+}
+
+impl std::fmt::Debug for InferenceConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InferenceConfig")
+            .field("base_url", &self.base_url)
+            .field("api_key", &"[redacted]")
+            .field("model", &self.model)
+            .field("daily_limit", &self.daily_limit)
+            .field("enabled", &self.enabled)
+            .finish()
+    }
+}
