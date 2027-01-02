@@ -1618,7 +1618,6 @@ dependencies = [
 name = "nexus-xtask"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "tempfile",
  "toml",
 ]
