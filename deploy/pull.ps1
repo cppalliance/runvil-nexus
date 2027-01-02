@@ -2,14 +2,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Address,
-    [string]$Image = "ghcr.io/cppalliance/rv-nexus:latest",
+    [string]$Image = "ghcr.io/cppalliance/runvil-nexus:latest",
     [string]$Profile = "runvil-nexus",
     [string]$Region = "us-east-2"
 )
 $ErrorActionPreference = "Stop"
 if ($Address -notmatch '^([0-9]{1,3}\.){3}[0-9]{1,3}$') { throw "Expected IPv4" }
-if ($Image -notmatch '^ghcr\.io/cppalliance/rv-nexus:(latest|sha-[0-9a-f]{7,40})$') {
-    throw "Expected ghcr.io/cppalliance/rv-nexus:latest or :sha-<hex>"
+if ($Image -notmatch '^ghcr\.io/cppalliance/runvil-nexus:(latest|sha-[0-9a-f]{7,40})$') {
+    throw "Expected ghcr.io/cppalliance/runvil-nexus:latest or :sha-<hex>"
 }
 $aws = (Get-Command aws.exe -ErrorAction SilentlyContinue).Source
 if (-not $aws) { $aws = "$env:LOCALAPPDATA\Programs\Amazon\AWSCLIV2\aws.exe" }
