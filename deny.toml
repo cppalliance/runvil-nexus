@@ -14,7 +14,16 @@ version = 2
 unmaintained = "workspace"
 yanked = "warn"
 # Reviewed advisories consciously accepted go here, each with a rationale.
-ignore = []
+ignore = [
+    # No stable openidconnect release moves off rsa 0.9.x yet (4.1.0 is the
+    # latest stable release and unconditionally depends on rsa = "0.9.2";
+    # only pre-release 5.0.0-alpha.1 upgrades to rsa = "0.10.0").
+    # nexus-oauth uses openidconnect only as an OIDC client to discover
+    # metadata, build PKCE authorization URLs, exchange codes, and verify
+    # provider ID tokens with public keys, not RSA private-key operations.
+    # Revisit once openidconnect 5.0 ships stably and moves off rsa 0.9.x.
+    { id = "RUSTSEC-2023-0071", reason = "transitive via openidconnect 4.1.0; no stable release moves to rsa 0.10.0 yet; revisit when openidconnect 5.0 is stable" },
+]
 
 [licenses]
 version = 2
