@@ -6,20 +6,20 @@
   flex-wrap: wrap;
 }
 .tabs button {
-  color: var(--dim);
+  color: var(--rv-dim);
   padding: 6px 10px;
 }
 .tabs b {
-  font: 12px var(--mono);
+  font: 12px var(--rv-font-mono);
 }
 .tabs button[aria-pressed="true"] {
-  background: var(--raised);
-  border-color: var(--edge);
-  color: var(--text);
+  background: var(--rv-raised);
+  border-color: var(--rv-edge);
+  color: var(--rv-text);
 }
 .tools .search {
   position: relative;
-  color: var(--dim);
+  color: var(--rv-dim);
 }
 .search svg {
   position: absolute;
@@ -36,11 +36,11 @@
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.85fr);
   align-items: center;
   padding: 17px 21px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--rv-line);
   gap: 14px;
 }
 .person:hover {
-  background: var(--raised);
+  background: var(--rv-raised);
 }
 .person .avatar {
   width: 48px;
@@ -72,8 +72,8 @@ button[data-action="approve"] svg {
   padding: 3px 0;
   border: 0;
   background: transparent;
-  font: 12px var(--mono);
-  color: var(--sub);
+  font: 12px var(--rv-font-mono);
+  color: var(--rv-sub);
 }
 @media (max-width: 800px) {
   .person {

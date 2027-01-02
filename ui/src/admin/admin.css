@@ -1,7 +1,7 @@
 .setting,
 .event {
   padding: 12px 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--rv-line);
 }
 .setting:last-child,
 .event:last-child {
@@ -9,12 +9,12 @@
   padding-bottom: 0;
 }
 .switch {
-  border: 1px solid var(--edge);
+  border: 1px solid var(--rv-edge);
   min-width: 60px;
 }
 .switch[aria-checked="true"] {
-  color: var(--green);
-  background: color-mix(in srgb, var(--green) 8%, var(--surface));
+  color: var(--rv-green);
+  background: color-mix(in srgb, var(--rv-green) 8%, var(--rv-surface));
 }
 .history {
   margin-top: 20px;
@@ -27,7 +27,7 @@
 }
 .event time,
 dt {
-  color: var(--dim);
+  color: var(--rv-dim);
 }
 .provider-row {
   flex-wrap: wrap;
@@ -58,7 +58,7 @@ dt {
   margin: 10px 0;
 }
 .setup a {
-  color: var(--accent);
+  color: var(--rv-accent);
   font-weight: 600;
 }
 .setup label,
@@ -67,12 +67,12 @@ dt {
 }
 .setup input[readonly] {
   flex: 1;
-  font-family: var(--mono);
+  font-family: var(--rv-font-mono);
   font-size: 12px;
 }
 .setup .setup-result {
   margin-top: 14px;
-  color: var(--accent);
+  color: var(--rv-accent);
   font-size: 13px;
 }
 .setup details {
@@ -101,7 +101,7 @@ dt {
   margin: 2px 0;
 }
 .policy b {
-  color: var(--text);
+  color: var(--rv-text);
 }
 .policy small {
   margin-top: 4px;

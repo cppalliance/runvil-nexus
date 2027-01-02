@@ -21,8 +21,8 @@ main.content:has(.st-shell) {
 .st-strip-shell {
   flex: none;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  background: color-mix(in srgb, var(--rv-surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rv-accent) 22%, var(--rv-line));
   overflow: hidden;
 }
 
@@ -45,8 +45,8 @@ main.content:has(.st-shell) {
   width: var(--st-tile);
   height: var(--st-tile);
   border-radius: 11.5%;
-  background: linear-gradient(155deg, var(--raised), var(--deep));
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  background: linear-gradient(155deg, var(--rv-raised), var(--rv-deep));
+  border: 1px solid color-mix(in srgb, var(--rv-accent) 24%, var(--rv-line));
   display: grid;
   grid-template-columns: 1fr 1fr;
   grid-template-rows: 1fr 1fr;
@@ -63,29 +63,29 @@ main.content:has(.st-shell) {
   min-height: 0;
   padding: 0;
   border-radius: 4px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  color: var(--sub);
+  border: 1px solid var(--rv-line);
+  background: color-mix(in srgb, var(--rv-text) 4%, transparent);
+  color: var(--rv-sub);
   display: grid;
   place-items: center;
 }
 
 .st-ctrl-btn:hover {
-  border-color: var(--accent);
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: var(--rv-accent);
+  color: var(--rv-text);
+  background: color-mix(in srgb, var(--rv-accent) 14%, transparent);
 }
 
 .st-ctrl-btn.st-on {
-  color: var(--green);
-  border-color: color-mix(in srgb, var(--green) 45%, transparent);
-  background: color-mix(in srgb, var(--green) 12%, transparent);
+  color: var(--rv-green);
+  border-color: color-mix(in srgb, var(--rv-green) 45%, transparent);
+  background: color-mix(in srgb, var(--rv-green) 12%, transparent);
 }
 
 .st-ctrl-btn.st-off {
-  color: var(--red);
-  border-color: color-mix(in srgb, var(--red) 35%, transparent);
-  background: color-mix(in srgb, var(--red) 12%, transparent);
+  color: var(--rv-red);
+  border-color: color-mix(in srgb, var(--rv-red) 35%, transparent);
+  background: color-mix(in srgb, var(--rv-red) 12%, transparent);
 }
 
 .st-ctrl-btn svg {
@@ -108,19 +108,19 @@ main.content:has(.st-shell) {
   border-radius: 11.5%;
   overflow: hidden;
   background: #141210;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--rv-edge);
   user-select: none;
 }
 
 .st-tile.st-is-speaking {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 38%, transparent);
+  border-color: var(--rv-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rv-accent) 38%, transparent);
 }
 
 .st-tile.st-gone,
 .st-tile.st-cam-off {
   background: #060708;
-  border-color: var(--line);
+  border-color: var(--rv-line);
 }
 
 .st-tile.st-gone::after {
@@ -133,8 +133,8 @@ main.content:has(.st-shell) {
 }
 
 .st-tile.st-empty {
-  background: color-mix(in srgb, var(--deep) 55%, transparent);
-  border: 1px dashed var(--line);
+  background: color-mix(in srgb, var(--rv-deep) 55%, transparent);
+  border: 1px dashed var(--rv-line);
 }
 
 .st-tile.st-empty::after {
@@ -164,7 +164,7 @@ main.content:has(.st-shell) {
 .st-initials {
   font-size: 18px;
   font-weight: 650;
-  color: var(--accent);
+  color: var(--rv-accent);
   letter-spacing: -0.02em;
 }
 
@@ -180,7 +180,7 @@ main.content:has(.st-shell) {
   display: grid;
   place-items: center;
   pointer-events: none;
-  color: var(--accent);
+  color: var(--rv-accent);
 }
 
 .st-lag-overlay svg {
@@ -243,11 +243,11 @@ main.content:has(.st-shell) {
 }
 
 .st-state .st-muted {
-  color: var(--red);
+  color: var(--rv-red);
 }
 
 .st-state .st-speaking {
-  color: var(--accent);
+  color: var(--rv-accent);
 }
 
 .st-strip.st-compact-labels .st-tile::after,
@@ -267,8 +267,8 @@ main.content:has(.st-shell) {
   min-height: 0;
   display: flex;
   border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-line);
   overflow: hidden;
 }
 
@@ -277,8 +277,8 @@ main.content:has(.st-shell) {
   width: 220px;
   display: flex;
   flex-direction: column;
-  background: var(--deep);
-  border-right: 1px solid var(--line);
+  background: var(--rv-deep);
+  border-right: 1px solid var(--rv-line);
   overflow: hidden;
 }
 
@@ -286,16 +286,16 @@ main.content:has(.st-shell) {
   flex: none;
   height: 32px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--rv-line);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font: 600 11px/1 var(--mono);
+  font: 600 11px/1 var(--rv-font-mono);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--dim);
-  background: var(--surface);
+  color: var(--rv-dim);
+  background: var(--rv-surface);
 }
 
 .st-new-btn {
@@ -318,7 +318,7 @@ main.content:has(.st-shell) {
 .st-list-empty {
   padding: 12px 6px;
   font-size: 12px;
-  color: var(--dim);
+  color: var(--rv-dim);
 }
 
 .st-bundle-card {
@@ -335,19 +335,19 @@ main.content:has(.st-shell) {
 }
 
 .st-bundle-card:hover {
-  background: var(--raised);
-  border-color: var(--line);
+  background: var(--rv-raised);
+  border-color: var(--rv-line);
 }
 
 .st-bundle-card.st-bundle-card-active {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  background: color-mix(in srgb, var(--rv-accent) 14%, var(--rv-surface));
+  border-color: color-mix(in srgb, var(--rv-accent) 36%, var(--rv-line));
 }
 
 .st-bundle-card strong {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--rv-text);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -355,8 +355,8 @@ main.content:has(.st-shell) {
 }
 
 .st-bundle-card small {
-  font: 11px/1.2 var(--mono);
-  color: var(--dim);
+  font: 11px/1.2 var(--rv-font-mono);
+  color: var(--rv-dim);
 }
 
 /* Center bundle & dropzone */
@@ -380,8 +380,8 @@ main.content:has(.st-shell) {
 .st-drop-card {
   width: min(540px, 100%);
   border-radius: 8px;
-  border: 1.5px dashed color-mix(in srgb, var(--accent) 32%, var(--line));
-  background: var(--deep);
+  border: 1.5px dashed color-mix(in srgb, var(--rv-accent) 32%, var(--rv-line));
+  background: var(--rv-deep);
   padding: 28px 24px;
   text-align: center;
   display: grid;
@@ -389,8 +389,8 @@ main.content:has(.st-shell) {
 }
 
 .st-drop-card.st-dragging {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 9%, var(--deep));
+  border-color: var(--rv-accent);
+  background: color-mix(in srgb, var(--rv-accent) 9%, var(--rv-deep));
 }
 
 .st-drop-icon {
@@ -400,9 +400,9 @@ main.content:has(.st-shell) {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-  color: var(--accent);
+  background: color-mix(in srgb, var(--rv-accent) 14%, var(--rv-surface));
+  border: 1px solid color-mix(in srgb, var(--rv-accent) 28%, var(--rv-line));
+  color: var(--rv-accent);
 }
 
 .st-drop-icon svg {
@@ -419,7 +419,7 @@ main.content:has(.st-shell) {
   text-align: left;
   display: grid;
   gap: 10px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--rv-line);
   padding-top: 12px;
 }
 
@@ -441,14 +441,14 @@ main.content:has(.st-shell) {
   gap: 8px;
   padding: 5px 9px;
   border-radius: 4px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font: 12px/1.3 var(--mono);
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-line);
+  font: 12px/1.3 var(--rv-font-mono);
 }
 
 .st-staged-item small {
   display: inline;
-  color: var(--dim);
+  color: var(--rv-dim);
   margin-left: 6px;
 }
 
@@ -474,7 +474,7 @@ main.content:has(.st-shell) {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--rv-bg);
   overflow: hidden;
 }
 
@@ -485,8 +485,8 @@ main.content:has(.st-shell) {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
+  background: var(--rv-surface);
+  border-bottom: 1px solid var(--rv-line);
 }
 
 .st-bundle-title {
@@ -505,17 +505,17 @@ main.content:has(.st-shell) {
 }
 
 .st-eyebrow {
-  font: 600 10px/1 var(--mono);
+  font: 600 10px/1 var(--rv-font-mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  color: var(--rv-accent);
 }
 
 .st-rev {
-  font: 600 10.5px/1 var(--mono);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  font: 600 10.5px/1 var(--rv-font-mono);
+  color: var(--rv-accent);
+  background: color-mix(in srgb, var(--rv-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rv-accent) 28%, transparent);
   padding: 3px 6px;
   border-radius: 3px;
   flex: none;
@@ -548,10 +548,10 @@ main.content:has(.st-shell) {
   height: 22px;
   border-radius: 23%;
   overflow: hidden;
-  border: 1.5px solid var(--surface);
+  border: 1.5px solid var(--rv-surface);
   margin-left: -6px;
-  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-  color: var(--accent);
+  background: color-mix(in srgb, var(--rv-accent) 18%, var(--rv-surface));
+  color: var(--rv-accent);
   display: inline-grid;
   place-items: center;
   font-size: 9px;
@@ -583,9 +583,9 @@ main.content:has(.st-shell) {
 }
 
 .st-patch-badge {
-  font: 600 10px/1 var(--mono);
-  color: var(--ink);
-  background: var(--accent);
+  font: 600 10px/1 var(--rv-font-mono);
+  color: var(--rv-accent-ink);
+  background: var(--rv-accent);
   padding: 2px 5px;
   border-radius: 3px;
 }
@@ -595,8 +595,8 @@ main.content:has(.st-shell) {
   height: 30px;
   display: flex;
   align-items: center;
-  background: var(--deep);
-  border-bottom: 1px solid var(--line);
+  background: var(--rv-deep);
+  border-bottom: 1px solid var(--rv-line);
 }
 
 .st-tabs {
@@ -613,17 +613,17 @@ main.content:has(.st-shell) {
   height: 100%;
   border: 0;
   border-radius: 0;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--rv-line);
   padding: 0 11px;
-  font: 12px/1 var(--mono);
-  color: var(--dim);
+  font: 12px/1 var(--rv-font-mono);
+  color: var(--rv-dim);
   white-space: nowrap;
 }
 
 .st-tab.st-tab-active {
-  color: var(--accent);
-  background: var(--bg);
-  box-shadow: inset 0 2px 0 var(--accent);
+  color: var(--rv-accent);
+  background: var(--rv-bg);
+  box-shadow: inset 0 2px 0 var(--rv-accent);
 }
 
 .st-mode-switch {
@@ -638,13 +638,13 @@ main.content:has(.st-shell) {
   padding: 2px 7px;
   font-size: 11px;
   border-radius: 3px;
-  color: var(--dim);
+  color: var(--rv-dim);
 }
 
 .st-mode-switch button[aria-pressed="true"] {
-  background: var(--raised);
-  border-color: var(--edge);
-  color: var(--text);
+  background: var(--rv-raised);
+  border-color: var(--rv-edge);
+  color: var(--rv-text);
 }
 
 .st-bundle-main {
@@ -666,7 +666,7 @@ main.content:has(.st-shell) {
   flex: 1;
   overflow: auto;
   padding: 10px 0;
-  font: 13px/1.6 var(--mono);
+  font: 13px/1.6 var(--rv-font-mono);
 }
 
 .st-code-line {
@@ -676,25 +676,25 @@ main.content:has(.st-shell) {
 }
 
 .st-code-line.st-diff-add {
-  background: color-mix(in srgb, var(--green) 14%, transparent);
+  background: color-mix(in srgb, var(--rv-green) 14%, transparent);
 }
 
 .st-code-line.st-diff-add .st-ln {
-  color: var(--green);
+  color: var(--rv-green);
 }
 
 .st-code-line.st-diff-del {
-  background: color-mix(in srgb, var(--red) 14%, transparent);
+  background: color-mix(in srgb, var(--rv-red) 14%, transparent);
 }
 
 .st-code-line.st-diff-del .st-ln {
-  color: var(--red);
+  color: var(--rv-red);
 }
 
 .st-ln {
   text-align: right;
   padding-right: 12px;
-  color: var(--dim);
+  color: var(--rv-dim);
   opacity: 0.65;
   user-select: none;
 }
@@ -702,15 +702,15 @@ main.content:has(.st-shell) {
 .st-code-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 /* Pinned bottom action bar — zero vertical shift when clicking commits/forks */
 .st-action-bar {
   flex: none;
   padding: 7px 10px;
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
-  border-top: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  background: color-mix(in srgb, var(--rv-accent) 9%, var(--rv-surface));
+  border-top: 1px solid color-mix(in srgb, var(--rv-accent) 26%, var(--rv-line));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -727,7 +727,7 @@ main.content:has(.st-shell) {
 }
 
 .st-action-info strong {
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 .st-action-info small {
@@ -745,8 +745,8 @@ main.content:has(.st-shell) {
 .st-log-drawer {
   flex: 0 0 250px;
   width: 250px;
-  border-left: 1px solid var(--line);
-  background: var(--deep);
+  border-left: 1px solid var(--rv-line);
+  background: var(--rv-deep);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -777,13 +777,13 @@ main.content:has(.st-shell) {
 }
 
 .st-log-row:hover {
-  background: color-mix(in srgb, var(--text) 4%, transparent);
+  background: color-mix(in srgb, var(--rv-text) 4%, transparent);
   border-color: transparent;
 }
 
 .st-log-row.st-log-selected {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--rv-accent) 14%, transparent);
+  border-left-color: var(--rv-accent);
 }
 
 .st-log-graph {
@@ -804,8 +804,8 @@ main.content:has(.st-shell) {
 }
 
 .st-log-id {
-  font: 600 10.5px/1 var(--mono);
-  color: var(--accent);
+  font: 600 10.5px/1 var(--rv-font-mono);
+  color: var(--rv-accent);
 }
 
 .st-log-row.st-log-patch .st-log-id {
@@ -813,15 +813,15 @@ main.content:has(.st-shell) {
 }
 
 .st-log-kind {
-  font: 500 9.5px/1 var(--mono);
+  font: 500 9.5px/1 var(--rv-font-mono);
   text-transform: uppercase;
-  color: var(--dim);
+  color: var(--rv-dim);
 }
 
 .st-log-title {
   font-size: 12px;
   font-weight: 560;
-  color: var(--text);
+  color: var(--rv-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -830,7 +830,7 @@ main.content:has(.st-shell) {
 
 .st-log-sub {
   font-size: 11px;
-  color: var(--dim);
+  color: var(--rv-dim);
   margin-top: 2px;
 }
 
@@ -840,25 +840,25 @@ main.content:has(.st-shell) {
   width: 295px;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border-left: 1px solid var(--line);
+  background: var(--rv-surface);
+  border-left: 1px solid var(--rv-line);
   overflow: hidden;
 }
 
 .st-policy-pill {
-  font: 500 10px/1 var(--mono);
+  font: 500 10px/1 var(--rv-font-mono);
   padding: 3px 6px;
   border-radius: 3px;
   text-transform: none;
-  color: var(--dim);
-  background: var(--deep);
-  border: 1px solid var(--line);
+  color: var(--rv-dim);
+  background: var(--rv-deep);
+  border: 1px solid var(--rv-line);
 }
 
 .st-policy-pill.st-policy-on {
-  color: var(--green);
-  background: color-mix(in srgb, var(--green) 12%, transparent);
-  border-color: color-mix(in srgb, var(--green) 32%, transparent);
+  color: var(--rv-green);
+  background: color-mix(in srgb, var(--rv-green) 12%, transparent);
+  border-color: color-mix(in srgb, var(--rv-green) 32%, transparent);
 }
 
 .st-msg-list {
@@ -873,22 +873,22 @@ main.content:has(.st-shell) {
 .st-msg {
   padding: 8px 10px;
   border-radius: 5px;
-  border: 1px solid var(--line);
-  background: var(--deep);
+  border: 1px solid var(--rv-line);
+  background: var(--rv-deep);
   font-size: 12.5px;
   line-height: 1.5;
 }
 
 .st-msg.st-msg-ai {
-  background: color-mix(in srgb, var(--accent) 10%, var(--deep));
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+  background: color-mix(in srgb, var(--rv-accent) 10%, var(--rv-deep));
+  border-color: color-mix(in srgb, var(--rv-accent) 26%, var(--rv-line));
 }
 
 .st-msg-role {
-  font: 600 10px/1 var(--mono);
+  font: 600 10px/1 var(--rv-font-mono);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--accent);
+  color: var(--rv-accent);
   margin-bottom: 4px;
   display: flex;
   justify-content: space-between;
@@ -896,7 +896,7 @@ main.content:has(.st-shell) {
 }
 
 .st-msg-role time {
-  color: var(--dim);
+  color: var(--rv-dim);
   font-weight: 400;
   text-transform: none;
 }
@@ -904,25 +904,25 @@ main.content:has(.st-shell) {
 .st-msg-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--text);
+  color: var(--rv-text);
 }
 
 .st-compose {
   flex: none;
   padding: 8px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--rv-line);
   display: grid;
   gap: 6px;
-  background: var(--deep);
+  background: var(--rv-deep);
 }
 
 .st-compose textarea {
   width: 100%;
   resize: vertical;
   border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--text);
+  border: 1px solid var(--rv-line);
+  background: var(--rv-surface);
+  color: var(--rv-text);
   padding: 7px 9px;
   font: 12.5px/1.45 inherit;
 }
@@ -935,8 +935,8 @@ main.content:has(.st-shell) {
 }
 
 .st-compose-hint {
-  font: 11px/1 var(--mono);
-  color: var(--dim);
+  font: 11px/1 var(--rv-font-mono);
+  color: var(--rv-dim);
 }
 
 .st-patch-modal {
@@ -946,12 +946,12 @@ main.content:has(.st-shell) {
 .st-patch-modal select,
 .st-patch-modal textarea {
   width: 100%;
-  background: var(--deep);
-  color: var(--text);
-  border: 1px solid var(--edge);
+  background: var(--rv-deep);
+  color: var(--rv-text);
+  border: 1px solid var(--rv-edge);
   border-radius: 6px;
   padding: 8px;
-  font: 13px/1.5 var(--mono);
+  font: 13px/1.5 var(--rv-font-mono);
 }
 
 @media (max-width: 1060px) {
@@ -965,7 +965,7 @@ main.content:has(.st-shell) {
     flex: none;
     border-left: 0;
     border-right: 0;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--rv-line);
   }
   .st-sidebar {
     max-height: 160px;

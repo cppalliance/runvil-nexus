@@ -1,14 +1,14 @@
 .badge.accepted {
-  color: var(--green);
+  color: var(--rv-green);
 }
 .problem,
 .badge.failed,
 .badge.expired,
 .badge.revoked {
-  color: var(--red);
+  color: var(--rv-red);
 }
 .draft {
-  color: var(--accent);
+  color: var(--rv-accent);
   font-weight: 600;
 }
 #invite {
@@ -38,17 +38,17 @@
   min-height: 42px;
 }
 #mail select {
-  color: var(--text);
-  background: var(--deep);
+  color: var(--rv-text);
+  background: var(--rv-deep);
   padding: 9px;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--rv-edge);
   border-radius: 7px;
 }
 .invite-row {
   display: grid;
   grid-template-columns: 1fr 1fr 1.1fr;
   overflow-wrap: anywhere;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--rv-line);
   align-items: center;
   gap: 12px;
   padding: 16px 20px;

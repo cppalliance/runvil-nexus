@@ -18,7 +18,7 @@
   }
   body {
     margin: 0;
-    background-image: radial-gradient(var(--dot) 1px, transparent 1.1px);
+    background-image: radial-gradient(var(--rv-dot) 1px, transparent 1.1px);
     background-size: 22px 22px;
     min-height: 100vh;
   }
@@ -33,28 +33,10 @@
 @layer theme {
   :root {
     color-scheme: dark;
-    /* Alias bridge: map Nexus's token names to @runvil/look (Amber & Steel). */
-    --bg: var(--rv-bg);
-    --surface: var(--rv-surface);
-    --deep: var(--rv-deep);
-    --raised: var(--rv-raised);
-    --text: var(--rv-text);
-    --sub: var(--rv-sub);
-    --dim: var(--rv-dim);
-    --line: var(--rv-line);
-    --edge: var(--rv-edge);
-    --accent: var(--rv-accent);
-    --ink: var(--rv-accent-ink);
-    --green: var(--rv-green);
-    --red: var(--rv-red);
-    --shadow: var(--rv-shadow);
-    --dot: var(--rv-dot);
-    --mono: var(--rv-font-mono);
-    font:
-      14px/1.55 var(--rv-font-sans);
-    background: var(--bg);
-    color: var(--text);
-    accent-color: var(--accent);
+    font: 14px/1.55 var(--rv-font-sans);
+    background: var(--rv-bg);
+    color: var(--rv-text);
+    accent-color: var(--rv-accent);
   }
   :root[data-theme="light"] {
     color-scheme: light;

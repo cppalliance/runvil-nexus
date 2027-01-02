@@ -18,7 +18,7 @@
   height: auto;
   aspect-ratio: 4;
   object-fit: cover;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--rv-line);
 }
 .center {
   padding: 26px;
@@ -40,7 +40,7 @@
   min-height: 43px;
 }
 button.provider:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--rv-accent);
 }
 @media (max-width: 540px) {
   .center {
