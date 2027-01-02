@@ -19,31 +19,22 @@
 }
 :root {
   color-scheme: dark;
-  --bg: #101114;
-  --raised: #191b1f;
-  --deep: #0e0f12;
-  --ink: #f8f6f0;
-  --text: #cacbd1;
-  --muted: #a1a4ae;
-  --line: #303238;
-  --tint: #30291f;
-  --accent: #f2bd73;
-  --gold: #f4bb69;
-  --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  /* Alias bridge: map docs variables to @runvil/look (Amber & Steel). */
+  --bg: var(--rv-bg);
+  --raised: var(--rv-surface);
+  --deep: var(--rv-deep);
+  --ink: var(--rv-text);
+  --text: var(--rv-sub);
+  --muted: var(--rv-dim);
+  --line: var(--rv-line);
+  --tint: var(--rv-accent-soft);
+  --accent: var(--rv-accent);
+  --gold: var(--rv-accent-strong);
+  --mono: var(--rv-font-mono);
   scroll-padding-top: calc(var(--height) + 24px);
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #faf9f6;
-  --raised: #fff;
-  --deep: #f2f0ea;
-  --ink: #191b1e;
-  --text: #3b4048;
-  --muted: #646875;
-  --line: #deddd7;
-  --tint: #faead2;
-  --accent: #8c5105;
-  --gold: #efb861;
 }
 * {
   box-sizing: border-box;

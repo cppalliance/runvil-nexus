@@ -44,9 +44,10 @@ for (const [font, style] of [
   css = css.replace(`url(${font}.woff2)`, `url(${url})`);
   copy(font + "-license.txt", base + "LICENSE");
 }
+const tokens = text("node_modules/@runvil/look/src/tokens.css");
 const shell = text("src/shell/shell.css");
 writeFileSync("dist/workspace.jpg", readFileSync("../design/images/overview.jpg"));
-const stylesheet = versioned("guide.css", css + "\n" + shell);
+const stylesheet = versioned("guide.css", tokens + "\n" + css + "\n" + shell);
 const script = versioned("guide.js", text("docs/guide.js"));
 const preloads = (cls) =>
   [...fonts]
