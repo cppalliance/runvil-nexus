@@ -151,8 +151,7 @@ pub async fn configure_inference(
                 .map_err(|e| db_error(&e))?;
             saved
                 .and_then(|b| key.open::<InferenceConfig>("inference", b).ok())
-                .map(|c| c.api_key)
-                .unwrap_or_default()
+                .map_or_default(|c| c.api_key)
         } else {
             req.api_key.trim().to_owned()
         };

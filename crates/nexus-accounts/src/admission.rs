@@ -158,9 +158,7 @@ pub async fn admit(
         ));
     }
 
-    let keys = verified_domain(profile)
-        .map(|host| domain_keys(&host))
-        .unwrap_or_default();
+    let keys = verified_domain(profile).map_or_default(|host| domain_keys(&host));
     let (matched, repeat): (Option<String>, bool) = sqlx::query_as(
         "SELECT (SELECT name FROM domains WHERE name=ANY($1::text[])
                  ORDER BY array_position($1::text[], name) LIMIT 1),

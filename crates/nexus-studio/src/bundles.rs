@@ -188,7 +188,7 @@ fn first_changed_path(base: &[BundleFile], target: &[BundleFile]) -> String {
             return f.path.clone();
         }
     }
-    target.first().map(|f| f.path.clone()).unwrap_or_default()
+    target.first().map_or_default(|f| f.path.clone())
 }
 
 fn build_timeline(
