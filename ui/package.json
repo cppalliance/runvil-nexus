@@ -25,6 +25,7 @@
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/view": "^6.44.5",
+    "@runvil/look": "github:cppalliance/runvil-look#73fcef2",
     "valibot": "^1.6.0"
   }
 }

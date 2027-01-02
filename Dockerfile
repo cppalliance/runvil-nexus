@@ -1,4 +1,5 @@
 FROM node:24-bookworm-slim AS ui
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/ui
 COPY ui/package*.json ./
 RUN npm ci --no-audit --no-fund
