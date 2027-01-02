@@ -50,6 +50,14 @@ allow = [
 ]
 confidence-threshold = 0.8
 
+# `psl` declares MIT/Apache-2.0 metadata on crates.io, but embeds Mozilla's
+# MPL-2.0 Public Suffix List data. It is used solely in `nexus-core`'s
+# `domain_rule` to reject bare public suffixes (for example `*.com` or `*.co.uk`).
+# Documented explicitly here because the list data itself is MPL-2.0.
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "psl"
+
 [bans]
 # Warn on duplicate versions of the same crate so unification regressions are
 # visible without hard-failing a large native-dependency graph.
